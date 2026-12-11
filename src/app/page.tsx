@@ -102,7 +102,7 @@ export default function Home() {
         <button
           type="button"
           onClick={() => setGameOpen(true)}
-          className="pixel-btn relative z-20 mt-8"
+          className="pixel-btn game-start-btn relative z-20 mt-8"
         >
           ▶ START
         </button>
