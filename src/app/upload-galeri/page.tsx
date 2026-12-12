@@ -19,6 +19,7 @@ export default function UploadGaleriPage() {
   const lang = useLang();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const [linkUrl, setLinkUrl] = useState("");
   const [photoUrl, setPhotoUrl] = useState("");
   const [photoName, setPhotoName] = useState("");
   const [error, setError] = useState("");
@@ -85,6 +86,7 @@ export default function UploadGaleriPage() {
     setEditingId(item.id);
     setName(item.name);
     setDescription(item.tag);
+    setLinkUrl(item.link ?? "");
     setPhotoUrl(item.image);
     setPhotoName("");
     setError("");
@@ -96,6 +98,7 @@ export default function UploadGaleriPage() {
     setEditingId(null);
     setName("");
     setDescription("");
+    setLinkUrl("");
     setPhotoUrl("");
     setPhotoName("");
     setError("");
@@ -117,12 +120,26 @@ export default function UploadGaleriPage() {
       setError(tt(lang, "Isi deskripsi singkat dulu.", "Enter a short description first."));
       return;
     }
+    const rawLink = linkUrl.trim();
+    if (!rawLink) {
+      setError(tt(lang, "Isi URL projek dulu, supaya webnya bisa dibuka dari galeri.", "Enter the project URL first, so the website can be opened from the gallery."));
+      return;
+    }
+    try {
+      const parsed = new URL(/^https?:\/\//i.test(rawLink) ? rawLink : `https://${rawLink}`);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new Error("bad protocol");
+    } catch {
+      setError(tt(lang, "URL tidak benar. Contoh: https://contoh.com", "Invalid URL. Example: https://example.com"));
+      return;
+    }
     setBusy(true);
+    const normalizedLink =
+      /^https?:\/\//i.test(rawLink) ? rawLink : `https://${rawLink}`;
     const project: GalleryProject = {
       name: name.trim(),
       tag: description.trim(),
       image: photoUrl,
-      link: "",
+      link: normalizedLink,
     };
     const result =
       editingId !== null
@@ -139,6 +156,7 @@ export default function UploadGaleriPage() {
     setUploads(result.projects);
     setName("");
     setDescription("");
+    setLinkUrl("");
     setPhotoUrl("");
     setPhotoName("");
     setEditingId(null);
@@ -162,7 +180,7 @@ export default function UploadGaleriPage() {
         </div>
         <h1 className="mt-4 text-3xl font-bold">{tt(lang, "Upload Projek Galeri Web", "Upload a Galeri Web Project")}</h1>
         <p className="mt-2 text-sm text-[#b9bcb5]">
-          {tt(lang, "Isi foto, nama projek, dan deskripsi singkat. Projek yang disimpan tersimpan di database bersama, jadi langsung bisa dilihat semua orang di Galeri Web di dalam game.", "Fill in the photo, project name, and short description. Saved projects are stored in the shared database, so everyone can see them right away in Galeri Web inside the game.")}
+          {tt(lang, "Isi foto, nama projek, deskripsi singkat, dan URL projek. Projek yang disimpan tersimpan di database bersama, jadi langsung bisa dilihat semua orang di Galeri Web di dalam game. URL dipakai tombol Buka web di galeri supaya web projek bisa dibuka.", "Fill in the photo, project name, short description, and project URL. Saved projects are stored in the shared database, so everyone can see them right away in Galeri Web inside the game. The URL is used by the Open web button in the gallery so the project website can be opened.")}
         </p>
 
         <form
@@ -224,6 +242,24 @@ export default function UploadGaleriPage() {
             />
           </div>
 
+          <div>
+            <label htmlFor="project-link" className="mb-2 block text-sm font-bold">
+              {tt(lang, "URL projek (webnya)", "Project URL (the website)")}
+            </label>
+            <input
+              id="project-link"
+              type="text"
+              inputMode="url"
+              value={linkUrl}
+              onChange={(event) => setLinkUrl(event.target.value)}
+              placeholder={tt(lang, "Contoh: https://website-kamu.com", "Example: https://your-website.com")}
+              className="w-full rounded-lg border border-[#3a3d44] bg-[#141318] px-3 py-2 text-sm"
+            />
+            <p className="mt-1 text-xs text-[#9aa0aa]">
+              {tt(lang, "Wajib diisi. URL ini yang dibuka tombol Buka web di Galeri Web game.", "Required. This URL is opened by the Open web button in the game's Galeri Web.")}
+            </p>
+          </div>
+
           {error ? (
             <p role="alert" className="text-sm text-[#ffb4ab]">
               {error}
@@ -277,6 +313,15 @@ export default function UploadGaleriPage() {
                     <span className="block text-xs text-[#9aa0aa]">
                       {item.tag}
                     </span>
+                    {item.link ? (
+                      <span className="block truncate text-xs text-[#ffa52d]">
+                        {item.link}
+                      </span>
+                    ) : (
+                      <span className="block text-xs text-[#ffb4ab]">
+                        {tt(lang, "Belum ada URL — tekan Edit lalu isi URL.", "No URL yet — press Edit and add the URL.")}
+                      </span>
+                    )}
                   </span>
                   <button
                     type="button"

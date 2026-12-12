@@ -14,6 +14,20 @@ type GalleryRow = {
   link: string;
 };
 
+
+function normalizeLink(raw: string): string | null {
+  const value = raw.trim();
+  if (!value || value.length > 2048) return null;
+  const withScheme = /^https?:\/\//i.test(value) ? value : `https://${value}`;
+  try {
+    const url = new URL(withScheme);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
 function jsonError(message: string, status: number) {
   return NextResponse.json({ error: message }, { status });
 }
@@ -47,7 +61,8 @@ export async function POST(request: Request) {
   const name = typeof body.name === "string" ? body.name.trim() : "";
   const tag = typeof body.tag === "string" ? body.tag.trim() : "";
   const image = typeof body.image === "string" ? body.image : "";
-  const link = typeof body.link === "string" ? body.link.trim() : "";
+  const link = normalizeLink(typeof body.link === "string" ? body.link : "");
+  if (!link) return jsonError("Isi URL projek yang benar dulu, contoh https://contoh.com.", 400);
   if (!name) return jsonError("Isi nama projek dulu.", 400);
   if (!tag) return jsonError("Isi deskripsi singkat dulu.", 400);
   if (!image.startsWith("data:image/")) return jsonError("Foto harus berupa gambar.", 400);
