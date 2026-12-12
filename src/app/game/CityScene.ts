@@ -29,9 +29,10 @@ const GROUND_Y = 318;
 // halte depan rumah: bus.x = -40 di dunia 720).
 const BUS_X = WORLD_W + 40;
 const BUS_SCALE = 1.0;
-// Titik interact bis di trotoar (di depan pintu bis), sama seperti pola
-// di OutdoorScene: tombol bis tidak ikut bergeser dengan gambar bis.
-const BUS_INTERACT_X = WORLD_W - 60;
+// Titik turun + interact bis: tepat di depan bis, di kiri ujung depan
+// bis (bis menghadap kiri). Bukan di bawah gambar bis, supaya karakter
+// terlihat berdiri di depan bis dan prompt F muncul di sana.
+const BUS_INTERACT_X = WORLD_W - 270;
 // Y dasar ban bis. Gambar punya ruang kosong di bawah ban, jadi bis
 // digeser naik sampai ban menempel di aspal. Bis juga dibuat lebih
 // tinggi dari pemain: bagian atas gambar bis melewati kepala pemain,
