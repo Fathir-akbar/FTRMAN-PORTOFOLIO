@@ -32,10 +32,13 @@ const BUS_SCALE = 0.84;
 // Titik interact bis di trotoar (di depan pintu bis), sama seperti pola
 // di OutdoorScene: tombol bis tidak ikut bergeser dengan gambar bis.
 const BUS_INTERACT_X = WORLD_W - 60;
-// Y dasar ban bis. Gambar punya ruang hitam cukup besar di bawah ban,
-// jadi bis digeser naik sampai ban benar-benar menempel di aspal.
-const BUS_Y = WORLD_H + 21;
-// Bis selalu paling depan: spawn pemain tidak terlihat menimpa gambar bis.
+// Y dasar ban bis. Gambar punya ruang kosong di bawah ban, jadi bis
+// digeser naik sampai ban menempel di aspal. Bis juga dibuat lebih
+// tinggi dari pemain: bagian atas gambar bis melewati kepala pemain,
+// jadi bis yang menutupi pemain saat pemain turun, bukan sebaliknya.
+const BUS_Y = WORLD_H - 20;
+// Bis paling depan dari semua karakter (pemain/NPC depth 6):
+// bis selalu menimpa karakter, karakter tidak pernah menimpa bis.
 const BUS_DEPTH = 9;
 const BUS_INTERACT_RADIUS = 115;
 
