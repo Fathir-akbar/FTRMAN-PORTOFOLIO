@@ -95,6 +95,7 @@ function resolveChromeAddress(address: string, lang: Lang): ChromeAddressResult 
 export default function GameOverlay({ onClose }: GameOverlayProps) {
   const lang = useLang();
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const chromeAddressRef = useRef<HTMLInputElement | null>(null);
   const gameRef = useRef<GameHandle | null>(null);
   const [closing, setClosing] = useState(false);
   const [showControlsIntro, setShowControlsIntro] = useState(true);
@@ -200,6 +201,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
           target instanceof HTMLSelectElement);
       if (
         computerOpen &&
+        !chromeOpen &&
         !isEditingText &&
         (e.key === "e" || e.key === "E")
       ) {
@@ -249,6 +251,11 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
     setStartOpen(false);
     setExplorerOpen(false);
   };
+
+  // Fokus ke kolom alamat Chrome: keyboard langsung bisa dipakai buat ngetik.
+  useEffect(() => {
+    if (chromeOpen) chromeAddressRef.current?.focus();
+  }, [chromeOpen]);
 
   const submitChromeAddress = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -724,6 +731,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
                     >
                       <IconSearch />
                       <input
+                        ref={chromeAddressRef}
                         type="text"
                         value={chromeAddress}
                         onChange={(event) => setChromeAddress(event.target.value)}

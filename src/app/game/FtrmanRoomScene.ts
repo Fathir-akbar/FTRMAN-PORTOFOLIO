@@ -69,6 +69,9 @@ const SAMURAI_POSTER_Y = MEME_POSTER_Y;
 // Poster Omen: di bawah poster meme.
 const OMEN_POSTER_X = MEME_POSTER_X;
 const OMEN_POSTER_Y = 76;
+// Poster boleh: di samping kanan poster omen, sejajar tingginya.
+const BOLEH_POSTER_X = SAMURAI_POSTER_X;
+const BOLEH_POSTER_Y = OMEN_POSTER_Y;
 const SHELF_X = 246;
 const SHELF_Y = 54;
 const DESK_X = 300;
@@ -558,6 +561,7 @@ export default class FtrmanRoomScene extends Phaser.Scene {
     this.load.image("cat-poster-image", "/images/catfoto.png");
     this.load.image("samurai-poster-image", "/images/samurai.png");
     this.load.image("omen-poster-image", "/images/omen.png");
+    this.load.image("boleh-poster-image", "/images/boleh.png");
     // Siaran berita yang muncul di TV setelah pemain kembali ke kamar
     this.load.image("tv-berita", "/images/berita-meteor.png");
     // Potret karakter buat kotak dialog (bagian bawahnya dipotong pas dipasang)
@@ -587,6 +591,7 @@ export default class FtrmanRoomScene extends Phaser.Scene {
     drawPosterFrame(this, "cat-poster-frame", 30, 42);
     drawPosterFrame(this, "samurai-poster-frame", 20, 26);
     drawPosterFrame(this, "omen-poster-frame", 26, 26);
+    drawPosterFrame(this, "boleh-poster-frame", 26, 26);
     drawPosterFrame(this, "meme-poster-frame", 24, 24);
     drawPhotoFrame(this, "photo-frame");
     drawShelf(this, "wall-shelf");
@@ -659,6 +664,15 @@ export default class FtrmanRoomScene extends Phaser.Scene {
       .setDepth(3);
     omenPoster.setScale(
       Math.min(22 / omenPoster.width, 22 / omenPoster.height)
+    );
+    this.add
+      .image(BOLEH_POSTER_X, BOLEH_POSTER_Y, "boleh-poster-frame")
+      .setDepth(2);
+    const bolehPoster = this.add
+      .image(BOLEH_POSTER_X, BOLEH_POSTER_Y, "boleh-poster-image")
+      .setDepth(3);
+    bolehPoster.setScale(
+      Math.min(22 / bolehPoster.width, 22 / bolehPoster.height)
     );
     this.add
       .image(MEME_POSTER_X, MEME_POSTER_Y, "meme-poster-frame")
@@ -828,12 +842,14 @@ export default class FtrmanRoomScene extends Phaser.Scene {
 
     // --- Input: A/D + panah kiri/kanan, E interact, SHIFT lari ---
     this.cursors = this.input.keyboard!.createCursorKeys();
-    this.keyA = this.input.keyboard!.addKey("A");
-    this.keyD = this.input.keyboard!.addKey("D");
-    this.keyE = this.input.keyboard!.addKey("E");
+    this.keyA = this.input.keyboard!.addKey("A", false);
+    this.keyD = this.input.keyboard!.addKey("D", false);
+    this.keyE = this.input.keyboard!.addKey("E", false);
     this.keyShift = this.input.keyboard!.addKey(
-      Phaser.Input.Keyboard.KeyCodes.SHIFT
+      Phaser.Input.Keyboard.KeyCodes.SHIFT, false
     );
+    // Phaser tetap bisa baca tombol, tapi tidak menahan tombolnya dari
+    // kolom ketik Chrome (A/D/E harus bisa masuk ke kolom alamat).
 
     // --- Kamera: zoom 2x, ngikutin player, kamar lebih lebar dari layar ---
     this.cameras.main.setBounds(0, 0, ROOM_W, ROOM_H);
@@ -1194,6 +1210,14 @@ export const createFtrmanRoomGame = (parent: HTMLElement): Phaser.Game =>
     height: GAME_H,
     backgroundColor: "#101018",
     pixelArt: true, // NEAREST + crisp edges -> pixel art tajam
+    input: {
+      keyboard: {
+        // Jangan cegah tombol apa pun: saat kolom alamat Chrome fokus,
+        // huruf A/D/E harus masuk ke kolom itu, bukan ke game.
+        capture: [],
+        target: window,
+      },
+    }, 
     scale: {
       mode: Phaser.Scale.FIT,
       autoCenter: Phaser.Scale.CENTER_BOTH,

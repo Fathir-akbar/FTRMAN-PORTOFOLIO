@@ -190,6 +190,18 @@ body {
   z-index: 90; /* di bawah preloader (100), di atas navbar (50) */
   background: #141318;
   animation: game-overlay-in 0.3s ease both;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Teks & gambar di dalam game tidak boleh disalin/digeser (kecuali isi kolom ketik Chrome) */
+.game-overlay img,
+.game-overlay canvas {
+  -webkit-user-drag: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .game-overlay-closing {
@@ -216,6 +228,9 @@ body {
   display: block;
   object-fit: contain;
   image-rendering: pixelated;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 /* Intro kontrol di atas scene game */

@@ -330,17 +330,19 @@ export default class OutdoorScene extends Phaser.Scene {
 
     // --- Input ---
     this.cursors = this.input.keyboard!.createCursorKeys();
-    this.keyA = this.input.keyboard!.addKey("A");
-    this.keyD = this.input.keyboard!.addKey("D");
-    this.keyE = this.input.keyboard!.addKey("E");
+    this.keyA = this.input.keyboard!.addKey("A", false);
+    this.keyD = this.input.keyboard!.addKey("D", false);
+    this.keyE = this.input.keyboard!.addKey("E", false);
     this.keyShift = this.input.keyboard!.addKey(
-      Phaser.Input.Keyboard.KeyCodes.SHIFT
+      Phaser.Input.Keyboard.KeyCodes.SHIFT, false
     );
-    this.keyW = this.input.keyboard!.addKey("W");
-    this.keyS = this.input.keyboard!.addKey("S");
+    this.keyW = this.input.keyboard!.addKey("W", false);
+    this.keyS = this.input.keyboard!.addKey("S", false);
     this.keyEsc = this.input.keyboard!.addKey(
-      Phaser.Input.Keyboard.KeyCodes.ESC
+      Phaser.Input.Keyboard.KeyCodes.ESC, false
     );
+    // Lepas semua tahan tombol Phaser: A/D/E/W/S harus bisa masuk ke
+    // kolom alamat Chrome saat Chrome di dalam game sedang fokus.
     this.keyUp = this.cursors.up;
     this.keyDown = this.cursors.down;
 
