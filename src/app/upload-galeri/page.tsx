@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
-  deleteUploadedProject,
+  createUploadedProject,
+  deleteSharedProject,
   loadUploadedProjects,
-  saveUploadedProject,
-  updateUploadedProject,
+  updateSharedProject,
   type GalleryProject,
 } from "../gallery-store";
 import { tt, useLang } from "../lang";
@@ -14,6 +15,7 @@ import { tt, useLang } from "../lang";
 const MAX_PHOTO_BYTES = 1_500_000;
 
 export default function UploadGaleriPage() {
+  const router = useRouter();
   const lang = useLang();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -21,12 +23,17 @@ export default function UploadGaleriPage() {
   const [photoName, setPhotoName] = useState("");
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
-  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [uploads, setUploads] = useState<GalleryProject[]>([]);
 
-  useEffect(() => {
-    setUploads(loadUploadedProjects());
+  const refresh = useCallback(async () => {
+    setUploads(await loadUploadedProjects());
   }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
 
   const onPhotoChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -50,16 +57,32 @@ export default function UploadGaleriPage() {
     reader.readAsDataURL(file);
   };
 
-  const onDelete = (index: number) => {
-    deleteUploadedProject(index);
-    setUploads(loadUploadedProjects());
-    setSaved(false);
+  const onLogout = async () => {
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
+    router.push("/");
+    router.refresh();
   };
 
-  const onEdit = (index: number) => {
-    const item = uploads[index];
-    if (!item) return;
-    setEditingIndex(index);
+  const onDelete = async (id?: number) => {
+    if (!id) return;
+    setError("");
+    setBusy(true);
+    const result = await deleteSharedProject(id).catch(() => null);
+    setBusy(false);
+    if (!result?.ok) {
+      setError(result?.error ?? tt(lang, "Gagal menghapus. Coba lagi.", "Failed to delete. Try again."));
+      if (result && !result.ok && /login/i.test(result.error)) {
+        router.push("/login?next=/upload-galeri");
+      }
+      return;
+    }
+    setUploads(result.projects);
+    if (editingId === id) onCancelEdit();
+  };
+
+  const onEdit = (item: GalleryProject) => {
+    if (!item.id) return;
+    setEditingId(item.id);
     setName(item.name);
     setDescription(item.tag);
     setPhotoUrl(item.image);
@@ -70,7 +93,7 @@ export default function UploadGaleriPage() {
   };
 
   const onCancelEdit = () => {
-    setEditingIndex(null);
+    setEditingId(null);
     setName("");
     setDescription("");
     setPhotoUrl("");
@@ -78,7 +101,7 @@ export default function UploadGaleriPage() {
     setError("");
   };
 
-  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError("");
     setSaved(false);
@@ -94,39 +117,52 @@ export default function UploadGaleriPage() {
       setError(tt(lang, "Isi deskripsi singkat dulu.", "Enter a short description first."));
       return;
     }
-    try {
-      const project: GalleryProject = {
-        name: name.trim(),
-        tag: description.trim(),
-        image: photoUrl,
-        link: "",
-      };
-      if (editingIndex !== null) {
-        updateUploadedProject(editingIndex, project);
-      } else {
-        saveUploadedProject(project);
+    setBusy(true);
+    const project: GalleryProject = {
+      name: name.trim(),
+      tag: description.trim(),
+      image: photoUrl,
+      link: "",
+    };
+    const result =
+      editingId !== null
+        ? await updateSharedProject(editingId, project).catch(() => null)
+        : await createUploadedProject(project).catch(() => null);
+    setBusy(false);
+    if (!result?.ok) {
+      setError(result?.error ?? tt(lang, "Gagal menyimpan. Coba lagi.", "Failed to save. Try again."));
+      if (result && !result.ok && /login/i.test(result.error)) {
+        router.push("/login?next=/upload-galeri");
       }
-      setUploads(loadUploadedProjects());
-      setName("");
-      setDescription("");
-      setPhotoUrl("");
-      setPhotoName("");
-      setEditingIndex(null);
-      setSaved(true);
-    } catch {
-      setError(tt(lang, "Gagal menyimpan. Penyimpanan browser mungkin penuh.", "Failed to save. Browser storage may be full."));
+      return;
     }
+    setUploads(result.projects);
+    setName("");
+    setDescription("");
+    setPhotoUrl("");
+    setPhotoName("");
+    setEditingId(null);
+    setSaved(true);
   };
 
   return (
     <main className="min-h-screen bg-[#101014] px-4 py-10 text-[#f4f5ef]">
       <div className="mx-auto w-full max-w-xl">
-        <Link href="/" className="text-sm text-[#ffa52d] underline">
-          {tt(lang, "← Kembali ke beranda", "← Back to home")}
-        </Link>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Link href="/" className="text-sm text-[#ffa52d] underline">
+            {tt(lang, "← Kembali ke beranda", "← Back to home")}
+          </Link>
+          <button
+            type="button"
+            onClick={onLogout}
+            className="rounded-lg border border-[#3a3d44] bg-[#1d1d24] px-3 py-1.5 text-xs font-bold"
+          >
+            {tt(lang, "Keluar (logout)", "Sign out")}
+          </button>
+        </div>
         <h1 className="mt-4 text-3xl font-bold">{tt(lang, "Upload Projek Galeri Web", "Upload a Galeri Web Project")}</h1>
         <p className="mt-2 text-sm text-[#b9bcb5]">
-          {tt(lang, "Isi foto, nama projek, dan deskripsi singkat. Projek yang disimpan akan muncul di Galeri Web di dalam game, di browser ini.", "Fill in the photo, project name, and short description. Saved projects appear in Galeri Web inside the game, in this browser.")}
+          {tt(lang, "Isi foto, nama projek, dan deskripsi singkat. Projek yang disimpan tersimpan di database bersama, jadi langsung bisa dilihat semua orang di Galeri Web di dalam game.", "Fill in the photo, project name, and short description. Saved projects are stored in the shared database, so everyone can see them right away in Galeri Web inside the game.")}
         </p>
 
         <form
@@ -195,17 +231,22 @@ export default function UploadGaleriPage() {
           ) : null}
           {saved ? (
             <p role="status" className="text-sm text-[#7bd88f]">
-              {tt(lang, "Tersimpan. Buka game, masuk ke komputer, lalu buka Galeri Web.", "Saved. Open the game, go to the computer, then open Galeri Web.")}
+              {tt(lang, "Tersimpan. Buka game, masuk ke komputer, lalu buka Galeri Web. Semua orang bisa lihat sekarang.", "Saved. Open the game, go to the computer, then open Galeri Web. Everyone can see it now.")}
             </p>
           ) : null}
 
           <button
             type="submit"
-            className="w-full rounded-lg bg-[#ffa52d] px-4 py-3 text-sm font-bold text-[#141318]"
+            disabled={busy}
+            className="w-full rounded-lg bg-[#ffa52d] px-4 py-3 text-sm font-bold text-[#141318] disabled:opacity-60"
           >
-            {editingIndex !== null ? tt(lang, "Simpan Perubahan", "Save Changes") : tt(lang, "Simpan ke Galeri Web", "Save to Galeri Web")}
+            {busy
+              ? tt(lang, "Menyimpan...", "Saving...")
+              : editingId !== null
+                ? tt(lang, "Simpan Perubahan", "Save Changes")
+                : tt(lang, "Simpan ke Galeri Web", "Save to Galeri Web")}
           </button>
-          {editingIndex !== null ? (
+          {editingId !== null ? (
             <button
               type="button"
               onClick={onCancelEdit}
@@ -220,9 +261,9 @@ export default function UploadGaleriPage() {
           <section className="mt-8">
             <h2 className="text-lg font-bold">{tt(lang, "Projek yang sudah diupload", "Uploaded projects")}</h2>
             <ul className="mt-3 space-y-3">
-              {uploads.map((item, index) => (
+              {uploads.map((item) => (
                 <li
-                  key={`${item.name}-${index}`}
+                  key={item.id ?? `${item.name}-${item.image}`}
                   className="flex items-center gap-3 rounded-xl bg-[#1d1d24] p-3"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -239,17 +280,19 @@ export default function UploadGaleriPage() {
                   </span>
                   <button
                     type="button"
-                    onClick={() => onEdit(index)}
+                    disabled={busy || !item.id}
+                    onClick={() => onEdit(item)}
                     aria-label={`${tt(lang, "Edit projek", "Edit project")} ${item.name}`}
-                    className="shrink-0 rounded-lg bg-[#ffa52d] px-3 py-2 text-xs font-bold text-[#141318]"
+                    className="shrink-0 rounded-lg bg-[#ffa52d] px-3 py-2 text-xs font-bold text-[#141318] disabled:opacity-60"
                   >
                     {tt(lang, "Edit", "Edit")}
                   </button>
                   <button
                     type="button"
-                    onClick={() => onDelete(index)}
+                    disabled={busy || !item.id}
+                    onClick={() => onDelete(item.id)}
                     aria-label={`${tt(lang, "Hapus projek", "Delete project")} ${item.name}`}
-                    className="shrink-0 rounded-lg border border-[#5a2b2b] bg-[#2d1b1b] px-3 py-2 text-xs font-bold text-[#ffb4ab]"
+                    className="shrink-0 rounded-lg border border-[#5a2b2b] bg-[#2d1b1b] px-3 py-2 text-xs font-bold text-[#ffb4ab] disabled:opacity-60"
                   >
                     {tt(lang, "Hapus", "Delete")}
                   </button>

@@ -53,7 +53,7 @@ const SKILL_ITEMS: { name: string; level: number }[] = [
 ];
 
 // Isi aplikasi Galeri Web: projek bawaan + projek hasil upload dari
-// halaman /upload-galeri (disimpan di browser ini, lihat gallery-store).
+// halaman /upload-galeri (database bersama, lihat gallery-store).
 
 type GameOverlayProps = { onClose: () => void };
 
@@ -126,12 +126,18 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
   const [galleryItems, setGalleryItems] = useState<GalleryProject[]>(
     DEFAULT_GALLERY_ITEMS,
   );
-  // Baca projek hasil upload tiap Galeri Web dibuka (halaman upload bisa
-  // saja dipakai di tab lain sebelum game dibuka lagi).
+  // Baca projek hasil upload dari database bersama tiap Galeri Web dibuka.
+  // Upload di halaman /upload-galeri langsung terlihat pengunjung lain.
   useEffect(() => {
-    if (openApp === "gallery") {
-      setGalleryItems([...loadUploadedProjects(), ...DEFAULT_GALLERY_ITEMS]);
-    }
+    if (openApp !== "gallery") return;
+    let cancelled = false;
+    void loadUploadedProjects().then((shared) => {
+      if (cancelled) return;
+      setGalleryItems([...shared, ...DEFAULT_GALLERY_ITEMS]);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [openApp]);
   const anyPopupOpen = aboutOpen || computerOpen || tvOpen || pauseOpen;
 

@@ -1,0 +1,69 @@
+import { NextResponse } from "next/server";
+import { ensureGallerySchema, getSql } from "@/lib/db";
+import { isAdmin } from "@/lib/auth";
+
+export const dynamic = "force-dynamic";
+
+const MAX_IMAGE_CHARS = 2_000_100; // ~1,5 MB foto sebagai teks data URL
+
+type GalleryRow = {
+  id: number;
+  name: string;
+  tag: string;
+  image: string;
+  link: string;
+};
+
+function jsonError(message: string, status: number) {
+  return NextResponse.json({ error: message }, { status });
+}
+
+export async function GET() {
+  try {
+    await ensureGallerySchema();
+    const sql = getSql();
+    const rows = (await sql`
+      SELECT id, name, tag, image, link
+      FROM gallery_projects
+      ORDER BY created_at DESC, id DESC
+    `) as GalleryRow[];
+    return NextResponse.json({ projects: rows });
+  } catch (error) {
+    console.error("GET /api/gallery gagal:", error);
+    return jsonError("Database galeri belum bisa dibaca. Coba lagi nanti.", 500);
+  }
+}
+
+export async function POST(request: Request) {
+  if (!(await isAdmin())) {
+    return jsonError("Harus login dulu untuk upload.", 401);
+  }
+  let body: { name?: unknown; tag?: unknown; image?: unknown; link?: unknown };
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    return jsonError("Data tidak valid.", 400);
+  }
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  const tag = typeof body.tag === "string" ? body.tag.trim() : "";
+  const image = typeof body.image === "string" ? body.image : "";
+  const link = typeof body.link === "string" ? body.link.trim() : "";
+  if (!name) return jsonError("Isi nama projek dulu.", 400);
+  if (!tag) return jsonError("Isi deskripsi singkat dulu.", 400);
+  if (!image.startsWith("data:image/")) return jsonError("Foto harus berupa gambar.", 400);
+  if (image.length > MAX_IMAGE_CHARS) return jsonError("Foto terlalu besar. Pakai foto di bawah 1,5 MB.", 400);
+
+  try {
+    await ensureGallerySchema();
+    const sql = getSql();
+    const rows = (await sql`
+      INSERT INTO gallery_projects (name, tag, image, link)
+      VALUES (${name}, ${tag}, ${image}, ${link})
+      RETURNING id, name, tag, image, link
+    `) as GalleryRow[];
+    return NextResponse.json({ project: rows[0] }, { status: 201 });
+  } catch (error) {
+    console.error("POST /api/gallery gagal:", error);
+    return jsonError("Gagal menyimpan ke database. Coba lagi.", 500);
+  }
+}

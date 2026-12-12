@@ -1,4 +1,5 @@
 export type GalleryProject = {
+  id?: number;
   name: string;
   tag: string;
   tagEn?: string;
@@ -46,7 +47,30 @@ export const DEFAULT_GALLERY_ITEMS: GalleryProject[] = [
 
 const STORAGE_KEY = "ftrman:gallery-uploads";
 
-export function loadUploadedProjects(): GalleryProject[] {
+/**
+ * Baca projek hasil upload dari database bersama (/api/gallery).
+ * Semua pengunjung membaca data yang sama, jadi upload kamu
+ * langsung terlihat oleh orang lain.
+ */
+export async function loadUploadedProjects(): Promise<GalleryProject[]> {
+  try {
+    const res = await fetch("/api/gallery", { cache: "no-store" });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { projects?: GalleryProject[] };
+    if (!Array.isArray(data.projects)) return [];
+    return data.projects.filter(
+      (item) =>
+        typeof item?.name === "string" &&
+        typeof item?.tag === "string" &&
+        typeof item?.image === "string",
+    );
+  } catch {
+    return [];
+  }
+}
+
+/** Projek lama dari localStorage browser ini (sebelum ada database bersama). */
+export function loadLegacyLocalProjects(): GalleryProject[] {
   if (typeof window === "undefined") return [];
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -69,18 +93,50 @@ export function loadUploadedProjects(): GalleryProject[] {
 
 export function saveUploadedProject(project: GalleryProject): void {
   if (typeof window === "undefined") return;
-  const items = [...loadUploadedProjects(), project];
+  const items = [...loadLegacyLocalProjects(), project];
   window.localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
 }
 
 export function deleteUploadedProject(index: number): void {
   if (typeof window === "undefined") return;
-  const items = loadUploadedProjects().filter((_, i) => i !== index);
+  const items = loadLegacyLocalProjects().filter((_, i) => i !== index);
   window.localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
 }
 
 export function updateUploadedProject(index: number, project: GalleryProject): void {
   if (typeof window === "undefined") return;
-  const items = loadUploadedProjects().map((item, i) => (i === index ? project : item));
+  const items = loadLegacyLocalProjects().map((item, i) => (i === index ? project : item));
   window.localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+}
+
+// ===== API bersama (database) =====
+
+type GalleryApiResult = { ok: true; projects: GalleryProject[] } | { ok: false; error: string };
+
+async function callGalleryApi(path: string, init?: RequestInit): Promise<GalleryApiResult> {
+  const res = await fetch(path, init);
+  const data = (await res.json().catch(() => ({}))) as { error?: string };
+  const projects = await loadUploadedProjects().catch(() => [] as GalleryProject[]);
+  if (!res.ok) return { ok: false, error: data.error || "Gagal menyimpan. Coba lagi." };
+  return { ok: true, projects };
+}
+
+export async function createUploadedProject(project: GalleryProject): Promise<GalleryApiResult> {
+  return callGalleryApi("/api/gallery", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(project),
+  });
+}
+
+export async function updateSharedProject(id: number, project: GalleryProject): Promise<GalleryApiResult> {
+  return callGalleryApi(`/api/gallery/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(project),
+  });
+}
+
+export async function deleteSharedProject(id: number): Promise<GalleryApiResult> {
+  return callGalleryApi(`/api/gallery/${id}`, { method: "DELETE" });
 }
