@@ -18,6 +18,7 @@
 
 import Phaser from "phaser";
 import OutdoorScene, { HOUSE_PLACE, SAWAH_PLACE } from "./OutdoorScene";
+import CityScene from "./CityScene";
 import { markMeteorNewsSeen } from "./progress";
 import { touchInput } from "./touchInput";
 import { t } from "../lang";
@@ -1242,5 +1243,5 @@ export const createFtrmanRoomGame = (parent: HTMLElement): Phaser.Game =>
       mode: Phaser.Scale.FIT,
       autoCenter: Phaser.Scale.CENTER_BOTH,
     },
-    scene: [FtrmanRoomScene, new OutdoorScene(HOUSE_PLACE), new OutdoorScene(SAWAH_PLACE)],
+    scene: [FtrmanRoomScene, new OutdoorScene(HOUSE_PLACE), new OutdoorScene(SAWAH_PLACE), CityScene],
   });
