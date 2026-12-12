@@ -28,7 +28,7 @@ const GROUND_Y = 318;
 // Bis di tepi kanan agak keluar tepi, menghadap ke kiri (cerminan
 // halte depan rumah: bus.x = -40 di dunia 720).
 const BUS_X = WORLD_W + 40;
-const BUS_SCALE = 0.84;
+const BUS_SCALE = 1.15;
 // Titik interact bis di trotoar (di depan pintu bis), sama seperti pola
 // di OutdoorScene: tombol bis tidak ikut bergeser dengan gambar bis.
 const BUS_INTERACT_X = WORLD_W - 60;
@@ -36,7 +36,7 @@ const BUS_INTERACT_X = WORLD_W - 60;
 // digeser naik sampai ban menempel di aspal. Bis juga dibuat lebih
 // tinggi dari pemain: bagian atas gambar bis melewati kepala pemain,
 // jadi bis yang menutupi pemain saat pemain turun, bukan sebaliknya.
-const BUS_Y = WORLD_H - 20;
+const BUS_Y = WORLD_H - 35;
 // Bis paling depan dari semua karakter (pemain/NPC depth 6):
 // bis selalu menimpa karakter, karakter tidak pernah menimpa bis.
 const BUS_DEPTH = 9;
