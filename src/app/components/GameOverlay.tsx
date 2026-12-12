@@ -8,6 +8,7 @@ import {
   type GalleryProject,
 } from "../gallery-store";
 import { tt, useLang, type Lang } from "../lang";
+import { touchInput, resetTouchInput } from "../game/touchInput";
 
 // Overlay fullscreen buat mini game Phaser. Phaser di-dynamic import
 // begitu overlay dibuka pertama kali — gak nambah bundle halaman utama.
@@ -140,6 +141,40 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
     };
   }, [openApp]);
   const anyPopupOpen = aboutOpen || computerOpen || tvOpen || pauseOpen;
+
+  // ===== Tombol sentuh HP (jalan / lari / interact / menu bis / pause) =====
+  // Scene Phaser membaca touchInput tiap frame; React yang menulisnya
+  // dari tombol di bawah. Tombol cuma tampil di HP landscape (CSS).
+  useEffect(() => {
+    // Popup/pause/intro terbuka: lepas semua tombol supaya tidak nyangkut.
+    if (anyPopupOpen || showControlsIntro) resetTouchInput();
+  }, [anyPopupOpen, showControlsIntro]);
+
+  useEffect(() => {
+    // Jaga-jaga: jari terlepas di luar tombol (pointerup di window).
+    const releaseHeld = () => {
+      touchInput.left = false;
+      touchInput.right = false;
+      touchInput.run = false;
+      touchInput.interactHeld = false;
+    };
+    window.addEventListener("pointerup", releaseHeld);
+    window.addEventListener("pointercancel", releaseHeld);
+    return () => {
+      window.removeEventListener("pointerup", releaseHeld);
+      window.removeEventListener("pointercancel", releaseHeld);
+      resetTouchInput();
+    };
+  }, []);
+
+  // Batal menu bis dari HP: kirim Escape ke window, ditangkap Phaser
+  // (JustDown ESC di OutdoorScene). Handler Escape React sengaja
+  // mengabaikan saat busMenuOpen, jadi tidak bentrok.
+  const cancelBusMenu = useCallback(() => {
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true })
+    );
+  }, []);
 
   // Tutup popup TV: scene dikasih tahu supaya sub di bawah karakter muncul.
   const closeTv = useCallback(() => {
@@ -368,6 +403,121 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
       {/* Host canvas Phaser (di-stretch penuh layar via CSS) */}
       <div ref={hostRef} className="game-overlay-host" />
 
+      {/* ===== Tombol sentuh HP: cuma tampil di HP landscape (CSS) ===== */}
+      {!showControlsIntro && !anyPopupOpen && (
+        busMenuOpen ? (
+          <div className="game-touch-controls game-touch-controls-menu" aria-label="Kontrol menu bis">
+            <button
+              type="button"
+              className="game-touch-btn"
+              aria-label="Ke atas"
+              onContextMenu={(e) => e.preventDefault()}
+              onPointerDown={(e) => { e.preventDefault(); touchInput.upPressed = true; }}
+            >
+              ▲
+            </button>
+            <button
+              type="button"
+              className="game-touch-btn"
+              aria-label="Ke bawah"
+              onContextMenu={(e) => e.preventDefault()}
+              onPointerDown={(e) => { e.preventDefault(); touchInput.downPressed = true; }}
+            >
+              ▼
+            </button>
+            <button
+              type="button"
+              className="game-touch-btn game-touch-btn-main"
+              aria-label="Pilih"
+              onContextMenu={(e) => e.preventDefault()}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                touchInput.interactPressed = true;
+                touchInput.interactHeld = true;
+              }}
+              onPointerUp={() => { touchInput.interactHeld = false; }}
+              onPointerCancel={() => { touchInput.interactHeld = false; }}
+              onPointerLeave={() => { touchInput.interactHeld = false; }}
+            >
+              E
+            </button>
+            <button
+              type="button"
+              className="game-touch-btn"
+              aria-label={tt(lang, "Batal", "Cancel")}
+              onClick={cancelBusMenu}
+            >
+              ✕
+            </button>
+          </div>
+        ) : (
+          <div className="game-touch-controls" aria-label="Kontrol sentuh">
+            <button
+              type="button"
+              className="game-touch-btn"
+              aria-label={tt(lang, "Jalan ke kiri", "Move left")}
+              onContextMenu={(e) => e.preventDefault()}
+              onPointerDown={(e) => { e.preventDefault(); touchInput.left = true; }}
+              onPointerUp={() => { touchInput.left = false; }}
+              onPointerCancel={() => { touchInput.left = false; }}
+              onPointerLeave={() => { touchInput.left = false; }}
+            >
+              ◀
+            </button>
+            <button
+              type="button"
+              className="game-touch-btn"
+              aria-label={tt(lang, "Jalan ke kanan", "Move right")}
+              onContextMenu={(e) => e.preventDefault()}
+              onPointerDown={(e) => { e.preventDefault(); touchInput.right = true; }}
+              onPointerUp={() => { touchInput.right = false; }}
+              onPointerCancel={() => { touchInput.right = false; }}
+              onPointerLeave={() => { touchInput.right = false; }}
+            >
+              ▶
+            </button>
+            <button
+              type="button"
+              className="game-touch-btn game-touch-btn-wide"
+              aria-label={tt(lang, "Lari (tahan)", "Run (hold)")}
+              onContextMenu={(e) => e.preventDefault()}
+              onPointerDown={(e) => { e.preventDefault(); touchInput.run = true; }}
+              onPointerUp={() => { touchInput.run = false; }}
+              onPointerCancel={() => { touchInput.run = false; }}
+              onPointerLeave={() => { touchInput.run = false; }}
+            >
+              LARI
+            </button>
+            <div className="game-touch-controls-right">
+              <button
+                type="button"
+                className="game-touch-btn game-touch-btn-pause"
+                aria-label={tt(lang, "Jeda", "Pause")}
+                onClick={() => setPauseOpen(true)}
+              >
+                ☰
+              </button>
+              <button
+                type="button"
+                className="game-touch-btn game-touch-btn-main"
+                aria-label={tt(lang, "Interact", "Interact")}
+                onContextMenu={(e) => e.preventDefault()}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  touchInput.interactPressed = true;
+                  touchInput.interactHeld = true;
+                }}
+                onPointerUp={() => { touchInput.interactHeld = false; }}
+                onPointerCancel={() => { touchInput.interactHeld = false; }}
+                onPointerLeave={() => { touchInput.interactHeld = false; }}
+              >
+                E
+              </button>
+            </div>
+          </div>
+        )
+      )}
+
       {showControlsIntro && (
         <div
           className="game-controls-intro"
@@ -376,7 +526,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
           aria-label="WASD = move, SHIFT = run, E = interact. Press any key to continue."
         >
           <div className="game-controls-card">
-            <div className="game-controls-row">
+            <div className="game-controls-row game-kb-row">
               <span className="game-controls-wasd" aria-label="WASD">
                 <kbd className="game-keycap">W</kbd>
                 <kbd className="game-keycap">A</kbd>
@@ -385,15 +535,31 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
               </span>
               <span className="game-controls-label">= MOVE</span>
             </div>
-            <div className="game-controls-row">
+            <div className="game-controls-row game-kb-row">
               <kbd className="game-keycap game-keycap-wide">SHIFT</kbd>
               <span className="game-controls-label">= RUN</span>
             </div>
-            <div className="game-controls-row">
+            <div className="game-controls-row game-kb-row">
               <kbd className="game-keycap">E</kbd>
               <span className="game-controls-label">= INTERACT</span>
             </div>
-            <span className="game-controls-continue">PRESS ANY KEY TO CONTINUE</span>
+            <div className="game-controls-row game-touch-row">
+              <span className="game-controls-touchbtns" aria-hidden="true">
+                <span className="game-controls-touchbtn">◀</span>
+                <span className="game-controls-touchbtn">▶</span>
+              </span>
+              <span className="game-controls-label">= MOVE</span>
+            </div>
+            <div className="game-controls-row game-touch-row">
+              <span className="game-controls-touchbtn game-controls-touchbtn-wide" aria-hidden="true">LARI</span>
+              <span className="game-controls-label">= RUN</span>
+            </div>
+            <div className="game-controls-row game-touch-row">
+              <kbd className="game-keycap">E</kbd>
+              <span className="game-controls-label">= INTERACT</span>
+            </div>
+            <span className="game-controls-continue game-kb-row">PRESS ANY KEY TO CONTINUE</span>
+            <span className="game-controls-continue game-touch-row">TAP TO CONTINUE</span>
           </div>
         </div>
       )}

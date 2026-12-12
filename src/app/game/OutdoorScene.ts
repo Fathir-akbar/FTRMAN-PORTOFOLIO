@@ -10,6 +10,7 @@
 
 import Phaser from "phaser";
 import { hasSeenMeteorNews } from "./progress";
+import { touchInput } from "./touchInput";
 import { t } from "../lang";
 
 // Kamera jauh: viewport dunia jadi 600x337 px, karakter 88 px -> ~70 px layar.
@@ -437,10 +438,12 @@ export default class OutdoorScene extends Phaser.Scene {
       return;
     }
 
-    const left = this.cursors.left.isDown || this.keyA.isDown;
-    const right = this.cursors.right.isDown || this.keyD.isDown;
+    const left =
+      this.cursors.left.isDown || this.keyA.isDown || touchInput.left;
+    const right =
+      this.cursors.right.isDown || this.keyD.isDown || touchInput.right;
     const moving = left !== right;
-    const running = moving && this.keyShift.isDown;
+    const running = moving && (this.keyShift.isDown || touchInput.run);
     const speed = running ? 0.19 : 0.045; // px per ms (dunia lebih lebar)
 
     if (moving) this.facingLeft = left;
@@ -538,7 +541,11 @@ export default class OutdoorScene extends Phaser.Scene {
     if (bus) this.busPrompt.setVisible(nearBus && !nearDoor);
     this.doorPrompt?.setVisible(nearDoor);
 
-    if (Phaser.Input.Keyboard.JustDown(this.keyE)) {
+    if (
+      Phaser.Input.Keyboard.JustDown(this.keyE) ||
+      touchInput.interactPressed
+    ) {
+      touchInput.interactPressed = false;
       if (nearDoor && door) {
         this.goTo(door.targetScene, door.spawnX);
         return;
@@ -680,8 +687,18 @@ export default class OutdoorScene extends Phaser.Scene {
   }
 
   private updateMenu(): void {
-    const up = Phaser.Input.Keyboard.JustDown(this.keyUp) || Phaser.Input.Keyboard.JustDown(this.keyW);
-    const down = Phaser.Input.Keyboard.JustDown(this.keyDown) || Phaser.Input.Keyboard.JustDown(this.keyS);
+    const touchUp = touchInput.upPressed;
+    const touchDown = touchInput.downPressed;
+    touchInput.upPressed = false;
+    touchInput.downPressed = false;
+    const up =
+      Phaser.Input.Keyboard.JustDown(this.keyUp) ||
+      Phaser.Input.Keyboard.JustDown(this.keyW) ||
+      touchUp;
+    const down =
+      Phaser.Input.Keyboard.JustDown(this.keyDown) ||
+      Phaser.Input.Keyboard.JustDown(this.keyS) ||
+      touchDown;
     const count = this.menuOptions.length;
 
     if (up || down) {
@@ -689,7 +706,11 @@ export default class OutdoorScene extends Phaser.Scene {
       this.refreshMenuSelection();
     }
 
-    if (Phaser.Input.Keyboard.JustDown(this.keyE)) {
+    if (
+      Phaser.Input.Keyboard.JustDown(this.keyE) ||
+      touchInput.interactPressed
+    ) {
+      touchInput.interactPressed = false;
       const opt = this.menuOptions[this.menuIndex];
       if (opt.targetScene) {
         this.closeMenu();

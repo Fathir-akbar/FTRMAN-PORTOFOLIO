@@ -19,7 +19,10 @@
 import Phaser from "phaser";
 import OutdoorScene, { HOUSE_PLACE, SAWAH_PLACE } from "./OutdoorScene";
 import { markMeteorNewsSeen } from "./progress";
+import { touchInput } from "./touchInput";
 import { t } from "../lang";
+
+// Interact dari tombol sentuh React (HP): flag interactPressed
 
 // Viewport game 480x270 (16:9) di-FIT ke layar; kamera zoom 2x biar pixel
 // tajam dan kamar terasa luas.
@@ -876,11 +879,13 @@ export default class FtrmanRoomScene extends Phaser.Scene {
       return;
     }
 
-    const left = this.cursors.left.isDown || this.keyA.isDown;
-    const right = this.cursors.right.isDown || this.keyD.isDown;
+    const left =
+      this.cursors.left.isDown || this.keyA.isDown || touchInput.left;
+    const right =
+      this.cursors.right.isDown || this.keyD.isDown || touchInput.right;
     const moving = left !== right;
-    // Lari sambil jalan (tombol Shift)
-    const running = moving && this.keyShift.isDown;
+    // Lari sambil jalan (tombol Shift atau tombol sentuh LARI di HP)
+    const running = moving && (this.keyShift.isDown || touchInput.run);
     const speed = running ? 0.26 : 0.062; // px per ms
 
     if (moving) this.facingLeft = left;
@@ -984,9 +989,17 @@ export default class FtrmanRoomScene extends Phaser.Scene {
       }
     }
 
-    if (nearest && Phaser.Input.Keyboard.JustDown(this.keyE)) {
+    if (
+      nearest &&
+      (Phaser.Input.Keyboard.JustDown(this.keyE) || touchInput.interactPressed)
+    ) {
+      touchInput.interactPressed = false;
       if (nearest.action) nearest.action();
       else if (nearest.event) this.game.events.emit(nearest.event);
+    } else if (touchInput.interactPressed) {
+      // Tombol interact ditekan tapi tidak ada objek di dekat: buang flag-nya
+      // supaya tidak nyangkut ke frame berikutnya.
+      touchInput.interactPressed = false;
     }
   }
 
