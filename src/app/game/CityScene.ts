@@ -1,8 +1,9 @@
 // Scene kota: jalan trotoar panjang di depan gedung-gedung sesudah naik
 // bis dari halte depan rumah (scene "House").
 //
-// Pemain turun dari bis yang menghadap ke kiri di tepi kiri kota, lalu
-// bebas jalan menyusuri trotoar ke kanan. Di sepanjang jalan ada NPC:
+// Pemain turun dari bis yang menghadap ke kiri di tepi kanan kota
+// (bis sebagian keluar tepi kanan, mirip halte di depan rumah),
+// lalu bebas jalan menyusuri trotoar ke kiri. Di sepanjang jalan ada NPC:
 // yang diam berdiri, yang jalan santai, yang terburu-buru, yang jogging,
 // dan yang jalan bareng temannya. NPC yang jalan terus sampai ujung peta
 // lalu keluar peta (tidak balik arah di tempat), lalu muncul lagi dari
@@ -24,12 +25,13 @@ const WORLD_H = 405;
 // Garis trotoar tempat kaki berpijak.
 const GROUND_Y = 318;
 
-// Bis di tepi kiri, menghadap ke kiri: seolah pemain baru turun dari bis.
-const BUS_X = 205;
-const BUS_SCALE = 0.9;
+// Bis di tepi kanan agak keluar tepi, menghadap ke kiri (cerminan
+// halte depan rumah: bus.x = -40 di dunia 720).
+const BUS_X = WORLD_W + 40;
+const BUS_SCALE = 0.84;
 // Titik interact bis di trotoar (di depan pintu bis), sama seperti pola
 // di OutdoorScene: tombol bis tidak ikut bergeser dengan gambar bis.
-const BUS_INTERACT_X = 325;
+const BUS_INTERACT_X = WORLD_W - 60;
 const BUS_INTERACT_RADIUS = 115;
 
 const PLAYER_FRAME_W = 64;
@@ -294,7 +296,7 @@ function drawBusStopSign(scene: Phaser.Scene, key: string): void {
   g.destroy();
 }
 
-// Rambu akhir jalan di ujung kanan.
+// Rambu akhir jalan di ujung kiri.
 function drawEndSign(scene: Phaser.Scene, key: string): void {
   const g = scene.add.graphics();
   g.setVisible(false);
@@ -437,16 +439,16 @@ export default class CityScene extends Phaser.Scene {
     for (let x = 900; x < WORLD_W - 160; x += 720) {
       this.add.image(x, GROUND_Y + 2, "city-bench").setOrigin(0.5, 1).setDepth(3);
     }
-    // Papan halte tepat di belakang tempat turun bis.
-    this.add.image(430, GROUND_Y - 4, "city-bus-stop").setOrigin(0.5, 1).setDepth(3);
+    // Papan halte tepat di belakang tempat turun bis (sisi kanan).
+    this.add.image(BUS_INTERACT_X - 170, GROUND_Y - 4, "city-bus-stop").setOrigin(0.5, 1).setDepth(3);
     const busStopText = smooth(
-      this.add.text(430, GROUND_Y - 82, "BUS", textStyle(13, 2)).setOrigin(0.5, 0.5)
+      this.add.text(BUS_INTERACT_X - 170, GROUND_Y - 82, "BUS", textStyle(13, 2)).setOrigin(0.5, 0.5)
     );
     busStopText.setDepth(3.1);
-    // Papan ujung jalan di kanan.
-    this.add.image(WORLD_W - 70, GROUND_Y - 4, "city-end-sign").setOrigin(0.5, 1).setDepth(3);
+    // Papan ujung jalan di kiri.
+    this.add.image(70, GROUND_Y - 4, "city-end-sign").setOrigin(0.5, 1).setDepth(3);
 
-    // --- Bis menghadap ke kiri di tepi kiri, di jalan aspal ---
+    // --- Bis menghadap ke kiri di tepi kanan, agak keluar tepi, di jalan aspal ---
     // flipX: gambar bis asli menghadap kanan, dibalik supaya menghadap
     // kiri, seolah pemain baru turun dan bis akan jalan ke kiri keluar kota.
     this.add
@@ -459,8 +461,8 @@ export default class CityScene extends Phaser.Scene {
     // --- NPC ---
     this.buildNpcs();
 
-    // --- Karakter pemain: baru turun dari bis, menghadap kiri ---
-    const startX = this.spawnX ?? BUS_INTERACT_X + 35;
+    // --- Karakter pemain: baru turun dari bis di kanan, menghadap kiri ---
+    const startX = this.spawnX ?? BUS_INTERACT_X - 35;
     this.facingLeft = true;
     this.playerSheet = PLAYER_KEY_WALK_LEFT;
     this.shadow = this.add
@@ -505,7 +507,7 @@ export default class CityScene extends Phaser.Scene {
     // --- Petunjuk bis pulang + ujung jalan ---
     this.busPrompt = this.buildBusPrompt();
     this.endPrompt = this.add
-      .container(WORLD_W - 110, GROUND_Y - 130, [
+      .container(110, GROUND_Y - 130, [
         smooth(
           this.add
             .text(0, 0, t("ujung jalan", "end of the road"), textStyle(18, 3))
@@ -770,7 +772,7 @@ export default class CityScene extends Phaser.Scene {
     // --- Petunjuk bis dan ujung jalan ---
     const nearBus =
       Math.abs(this.player.x - BUS_INTERACT_X) <= BUS_INTERACT_RADIUS;
-    const nearEnd = this.player.x >= WORLD_W - 150;
+    const nearEnd = this.player.x <= 150;
     this.busPrompt.setVisible(nearBus);
     if (nearBus) this.busPrompt.y = GROUND_Y - 165 + this.bob();
     this.endPrompt.setVisible(nearEnd);
@@ -892,7 +894,7 @@ export default class CityScene extends Phaser.Scene {
     items.unshift(this.menuBackdrop);
 
     this.menu = this.add
-      .container(BUS_INTERACT_X + 120, GROUND_Y - 175, items)
+      .container(BUS_INTERACT_X - 120, GROUND_Y - 175, items)
       .setDepth(20)
       .setVisible(false);
     this.menu.setData("options", options);
