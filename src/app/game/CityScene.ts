@@ -366,12 +366,12 @@ export default class CityScene extends Phaser.Scene {
     }
     // Pohon baru (gambar, bukan prosedural).
     if (!this.textures.exists("city-tree-img")) {
-      this.load.image("city-tree-img", "/images/pohon.png");
+      this.load.image("city-tree-img", "/images/pohon.png?v=2");
     }
     // NPC baru: spritesheet 2 baris (laki-laki atas, perempuan bawah),
     // 4 frame jalan ke kanan per baris.
     if (!this.textures.exists("npc-sekolah")) {
-      this.load.spritesheet("npc-sekolah", "/images/npc-sekolah.png", {
+      this.load.spritesheet("npc-sekolah", "/images/npc-sekolah.png?v=2", {
         frameWidth: 384,
         frameHeight: 512,
       });
