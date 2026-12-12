@@ -2,6 +2,48 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 
 export const ADMIN_COOKIE = "ftrman_admin";
+export const PIN_COOKIE = "ftrman_pin";
+export const GATE_PATH = "/donotenterkhususftrman";
+
+export function getPin(): string {
+  const pin = process.env.SECRET_GALLERY_PIN;
+  if (!pin) throw new Error("SECRET_GALLERY_PIN belum diatur");
+  return pin;
+}
+
+export function createPinToken(): string {
+  return createHmac("sha256", getSecret()).update(`pin:${getPin()}`).digest("hex");
+}
+
+export function checkPin(pin: string): boolean {
+  try {
+    return safeEqual(pin.trim(), getPin());
+  } catch {
+    return false;
+  }
+}
+
+export function isValidPinToken(token?: string | null): boolean {
+  if (!token) return false;
+  try {
+    return safeEqual(token, createPinToken());
+  } catch {
+    return false;
+  }
+}
+
+export async function isPinSession(): Promise<boolean> {
+  const store = await cookies();
+  return isValidPinToken(store.get(PIN_COOKIE)?.value);
+}
+
+export async function canModifyGallery(): Promise<boolean> {
+  const store = await cookies();
+  return (
+    isValidSessionToken(store.get(ADMIN_COOKIE)?.value) ||
+    isValidPinToken(store.get(PIN_COOKIE)?.value)
+  );
+}
 
 function getPassword(): string {
   const password = process.env.ADMIN_PASSWORD;

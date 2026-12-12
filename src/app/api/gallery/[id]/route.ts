@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { ensureGallerySchema, getSql } from "@/lib/db";
-import { isAdmin } from "@/lib/auth";
+import { canModifyGallery } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +11,7 @@ function jsonError(message: string, status: number) {
 }
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  if (!(await isAdmin())) return jsonError("Harus login dulu untuk mengubah.", 401);
+  if (!(await canModifyGallery())) return jsonError("Harus login dulu untuk mengubah.", 401);
   const { id: rawId } = await params;
   const id = Number(rawId);
   if (!Number.isInteger(id) || id <= 0) return jsonError("ID projek tidak valid.", 400);
@@ -49,7 +49,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 }
 
 export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
-  if (!(await isAdmin())) return jsonError("Harus login dulu untuk menghapus.", 401);
+  if (!(await canModifyGallery())) return jsonError("Harus login dulu untuk menghapus.", 401);
   const { id: rawId } = await params;
   const id = Number(rawId);
   if (!Number.isInteger(id) || id <= 0) return jsonError("ID projek tidak valid.", 400);
