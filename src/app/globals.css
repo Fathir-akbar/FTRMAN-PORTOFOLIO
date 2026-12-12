@@ -346,13 +346,6 @@ body {
   font-weight: 700;
 }
 
-.game-controls-touchbtn-wide {
-  width: 86px;
-  border-radius: 999px;
-  font-size: 0.68rem;
-  letter-spacing: 0.08em;
-}
-
 /* ===== Tombol sentuh HP di dalam game =====
    Default sembunyi total. Cuma muncul di HP (pointer coarse) landscape,
    jadi desktop/PC tidak kena. Tombol tidak memblok layar tengah:
@@ -402,14 +395,6 @@ body {
   background: #ffa52d;
   color: #141518;
   border-color: rgba(255, 255, 255, 0.8);
-}
-
-.game-touch-btn-wide {
-  width: auto;
-  padding: 0 18px;
-  border-radius: 999px;
-  font-size: 0.8rem;
-  letter-spacing: 0.1em;
 }
 
 .game-touch-btn-main {

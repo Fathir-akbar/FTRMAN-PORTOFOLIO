@@ -6,11 +6,20 @@
 // sebagai "baru ditekan" (just pressed) supaya scene bisa pakai
 // setara dengan Phaser.Input.Keyboard.JustDown(keyE) — React yang
 // mengonsumsi flag itu tiap kali scene sudah membacanya.
+//
+// Lari di HP: bukan tombol terpisah lagi. Pencet tombol jalan
+// (◀ / ▶) dua kali cepat (< 300 ms) menyalakan lari untuk arah itu.
+// Lari mati sendiri kalau tombol jalan arah itu dilepas, atau kalau
+// tombol jalan arah sebaliknya ditekan. runLeft/runRight yang
+// membedakan, supaya lari ke kiri tidak ikut lari ke kanan.
 
 export type TouchInput = {
   left: boolean;
   right: boolean;
-  run: boolean;
+  /** Lari ke kiri aktif (pencet ◀ dua kali cepat, masih ditahan). */
+  runLeft: boolean;
+  /** Lari ke kanan aktif (pencet ▶ dua kali cepat, masih ditahan). */
+  runRight: boolean;
   up: boolean;
   down: boolean;
   /** True hanya pada frame setelah tombol interact baru ditekan. */
@@ -32,7 +41,8 @@ export type TouchInput = {
 export const touchInput: TouchInput = {
   left: false,
   right: false,
-  run: false,
+  runLeft: false,
+  runRight: false,
   up: false,
   down: false,
   interactPressed: false,
@@ -49,7 +59,8 @@ export const touchInput: TouchInput = {
 export function resetTouchInput(): void {
   touchInput.left = false;
   touchInput.right = false;
-  touchInput.run = false;
+  touchInput.runLeft = false;
+  touchInput.runRight = false;
   touchInput.up = false;
   touchInput.down = false;
   touchInput.interactPressed = false;

@@ -155,7 +155,8 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
     const releaseHeld = () => {
       touchInput.left = false;
       touchInput.right = false;
-      touchInput.run = false;
+      touchInput.runLeft = false;
+      touchInput.runRight = false;
       touchInput.interactHeld = false;
     };
     window.addEventListener("pointerup", releaseHeld);
@@ -166,6 +167,45 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
       resetTouchInput();
     };
   }, []);
+
+  // Pencet tombol jalan dua kali cepat (< 300 ms) = lari ke arah itu.
+  // Pencet sekali = jalan biasa. Lari mati kalau tombol dilepas atau
+  // tombol arah sebaliknya ditekan.
+  const lastWalkPressRef = useRef<{ left: number; right: number }>({ left: 0, right: 0 });
+  const pressWalkLeft = () => {
+    const now = performance.now();
+    const isDouble = now - lastWalkPressRef.current.left < 300;
+    lastWalkPressRef.current.left = now;
+    touchInput.left = true;
+    if (isDouble) {
+      touchInput.runLeft = true;
+      touchInput.runRight = false;
+    } else {
+      touchInput.runLeft = false;
+    }
+    touchInput.runRight = false;
+  };
+  const pressWalkRight = () => {
+    const now = performance.now();
+    const isDouble = now - lastWalkPressRef.current.right < 300;
+    lastWalkPressRef.current.right = now;
+    touchInput.right = true;
+    if (isDouble) {
+      touchInput.runRight = true;
+      touchInput.runLeft = false;
+    } else {
+      touchInput.runRight = false;
+    }
+    touchInput.runLeft = false;
+  };
+  const releaseWalkLeft = () => {
+    touchInput.left = false;
+    touchInput.runLeft = false;
+  };
+  const releaseWalkRight = () => {
+    touchInput.right = false;
+    touchInput.runRight = false;
+  };
 
 // Tutup popup TV: scene dikasih tahu supaya sub di bawah karakter muncul.
   const closeTv = useCallback(() => {
@@ -402,10 +442,10 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
               className="game-touch-btn"
               aria-label={tt(lang, "Jalan ke kiri", "Move left")}
               onContextMenu={(e) => e.preventDefault()}
-              onPointerDown={(e) => { e.preventDefault(); touchInput.left = true; }}
-              onPointerUp={() => { touchInput.left = false; }}
-              onPointerCancel={() => { touchInput.left = false; }}
-              onPointerLeave={() => { touchInput.left = false; }}
+              onPointerDown={(e) => { e.preventDefault(); pressWalkLeft(); }}
+              onPointerUp={() => releaseWalkLeft()}
+              onPointerCancel={() => releaseWalkLeft()}
+              onPointerLeave={() => releaseWalkLeft()}
             >
               ◀
             </button>
@@ -414,24 +454,12 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
               className="game-touch-btn"
               aria-label={tt(lang, "Jalan ke kanan", "Move right")}
               onContextMenu={(e) => e.preventDefault()}
-              onPointerDown={(e) => { e.preventDefault(); touchInput.right = true; }}
-              onPointerUp={() => { touchInput.right = false; }}
-              onPointerCancel={() => { touchInput.right = false; }}
-              onPointerLeave={() => { touchInput.right = false; }}
+              onPointerDown={(e) => { e.preventDefault(); pressWalkRight(); }}
+              onPointerUp={() => releaseWalkRight()}
+              onPointerCancel={() => releaseWalkRight()}
+              onPointerLeave={() => releaseWalkRight()}
             >
               ▶
-            </button>
-            <button
-              type="button"
-              className="game-touch-btn game-touch-btn-wide"
-              aria-label={tt(lang, "Lari (tahan)", "Run (hold)")}
-              onContextMenu={(e) => e.preventDefault()}
-              onPointerDown={(e) => { e.preventDefault(); touchInput.run = true; }}
-              onPointerUp={() => { touchInput.run = false; }}
-              onPointerCancel={() => { touchInput.run = false; }}
-              onPointerLeave={() => { touchInput.run = false; }}
-            >
-              LARI
             </button>
             <div className="game-touch-controls-right">
               <button
@@ -495,8 +523,11 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
               <span className="game-controls-label">= MOVE</span>
             </div>
             <div className="game-controls-row game-touch-row">
-              <span className="game-controls-touchbtn game-controls-touchbtn-wide" aria-hidden="true">LARI</span>
-              <span className="game-controls-label">= RUN</span>
+              <span className="game-controls-touchbtns" aria-hidden="true">
+                <span className="game-controls-touchbtn">◀◀</span>
+                <span className="game-controls-touchbtn">▶▶</span>
+              </span>
+              <span className="game-controls-label">= RUN (2x TAP)</span>
             </div>
             <div className="game-controls-row game-touch-row">
               <kbd className="game-keycap">E</kbd>

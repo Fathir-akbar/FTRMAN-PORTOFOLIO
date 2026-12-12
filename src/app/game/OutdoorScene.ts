@@ -445,7 +445,9 @@ export default class OutdoorScene extends Phaser.Scene {
     const right =
       this.cursors.right.isDown || this.keyD.isDown || touchInput.right;
     const moving = left !== right;
-    const running = moving && (this.keyShift.isDown || touchInput.run);
+    const running =
+      moving &&
+      (this.keyShift.isDown || (left ? touchInput.runLeft : touchInput.runRight));
     const speed = running ? 0.19 : 0.045; // px per ms (dunia lebih lebar)
 
     if (moving) this.facingLeft = left;

@@ -885,7 +885,9 @@ export default class FtrmanRoomScene extends Phaser.Scene {
       this.cursors.right.isDown || this.keyD.isDown || touchInput.right;
     const moving = left !== right;
     // Lari sambil jalan (tombol Shift atau tombol sentuh LARI di HP)
-    const running = moving && (this.keyShift.isDown || touchInput.run);
+    const running =
+      moving &&
+      (this.keyShift.isDown || (this.facingLeft ? touchInput.runLeft : touchInput.runRight));
     const speed = running ? 0.26 : 0.062; // px per ms
 
     if (moving) this.facingLeft = left;
