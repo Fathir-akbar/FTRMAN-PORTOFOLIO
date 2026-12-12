@@ -411,6 +411,20 @@ body {
   font-size: 1rem;
 }
 
+/* Tombol pause khusus HP: pojok kiri atas, di bawah safe-area.
+   Default sembunyi (desktop tidak kena); tampil cuma di
+   (pointer: coarse) landscape lewat media query di bawah. */
+.game-touch-pause-corner {
+  display: none;
+  position: absolute;
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  left: 12px;
+  z-index: 7;
+  width: 48px;
+  height: 48px;
+  font-size: 1rem;
+}
+
 .game-touch-controls-menu {
   justify-content: flex-end;
 }
@@ -418,6 +432,10 @@ body {
 @media (pointer: coarse) and (orientation: landscape) {
   .game-touch-controls {
     display: flex;
+  }
+
+  .game-touch-pause-corner {
+    display: inline-grid;
   }
 
   /* Intro kontrol: baris keyboard diganti baris sentuh di HP */

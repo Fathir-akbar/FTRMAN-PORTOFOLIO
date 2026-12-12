@@ -21,9 +21,12 @@ import { touchInput, resetTouchInput } from "../game/touchInput";
 type GameHandle = {
   destroy: (removeCanvas: boolean, noReturn?: boolean) => void;
   scene: {
-    getScene: (
-      key: string
-    ) => { scene: { pause: () => void; resume: () => void } } | null;
+    getScene: (key: string) => {
+      scene: { pause: () => void; resume: () => void };
+      sys: { settings: { status: number; active: boolean } };
+    } | null;
+    pause: (key?: string) => unknown;
+    resume: (key?: string) => unknown;
   };
   events: {
     on: (event: string, cb: (...args: never[]) => void) => void;
@@ -33,6 +36,10 @@ type GameHandle = {
 };
 
 const SCENE_KEY = "FtrmanRoom";
+const SCENE_KEYS = ["FtrmanRoom", "House", "Sawah"] as const;
+// Status scene Phaser: RUNNING = 5, PAUSED = 6 (Phaser.Scenes. frontier consts).
+// Dibaca dari sys.settings.status supaya pause/resume tidak menebak.
+const PHASER_PAUSED = 6;
 
 const ABOUT_SOCIALS = [
   { image: "/images/instagram.jpeg", label: "Instagram", href: "https://www.instagram.com/ftr_ak4/" },
@@ -145,6 +152,36 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
     };
   }, [openApp]);
   const anyPopupOpen = aboutOpen || computerOpen || tvOpen || pauseOpen;
+  // Scene aktif terakhir yang dilaporkan scene Phaser. Pause/resume harus
+  // menyentuh scene ini, bukan selalu FtrmanRoom: kalau pemain lagi di luar
+  // rumah (House/Sawah), pause di FtrmanRoom tidak berpengaruh dan scene
+  // aktif tetap jalan — atau sebaliknya resume keliru bisa menjalankan
+  // scene yang salah. Ref tidak memicu render.
+  const activeSceneRef = useRef<string>(SCENE_KEY);
+  // Waktu popup TV/foto/komputer dibuka. Tap F di HP yang membuka popup
+  // tidak boleh ikut menutup popup itu lewat klik backdrop: penutup
+  // backdrop ditahan 600 ms sesudah popup dibuka.
+  const popupOpenedAtRef = useRef(0);
+  const openPopup = (kind: "about" | "tv" | "computer") => {
+    activeSceneRef.current = (() => {
+      const g = gameRef.current;
+      if (!g) return SCENE_KEY;
+      for (const k of SCENE_KEYS) {
+        const sc = g.scene.getScene(k);
+        if (sc && sc.sys.settings.status !== PHASER_PAUSED) return k;
+      }
+      return activeSceneRef.current;
+    })();
+    popupOpenedAtRef.current = performance.now();
+    if (kind === "about") setAboutOpen(true);
+    else if (kind === "tv") setTvOpen(true);
+    else {
+      setOpenApp(null);
+      setPreview(null);
+      setStartOpen(false);
+      setComputerOpen(true);
+    }
+  };
 
   // ===== Tombol sentuh HP (jalan / lari / interact / menu bis / pause) =====
   // Scene Phaser membaca touchInput tiap frame; React yang menulisnya
@@ -279,12 +316,21 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
         computerOpen &&
         !chromeOpen &&
         !isEditingText &&
+        performance.now() - popupOpenedAtRef.current > 600 &&
         (e.key === "f" || e.key === "F")
       ) {
         setComputerOpen(false);
       }
       if (tvOpen && !isEditingText && (e.key === "f" || e.key === "F")) {
         closeTv();
+      }
+      if (
+        aboutOpen &&
+        !isEditingText &&
+        performance.now() - popupOpenedAtRef.current > 600 &&
+        (e.key === "f" || e.key === "F")
+      ) {
+        setAboutOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -398,15 +444,9 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
       gameRef.current = game;
       // Scene minta popup dibuka saat player berinteraksi dengan objek.
       game.events.on("ftrman:bus-menu", (open: boolean) => setBusMenuOpen(open));
-      game.events.on("ftrman:open-about", () => setAboutOpen(true));
-      game.events.on("ftrman:open-tv", () => setTvOpen(true));
-      game.events.on("ftrman:open-computer", () => {
-        // Desktop balik ke kondisi awal: 2 ikon app, panel Start ketutup
-        setOpenApp(null);
-        setPreview(null);
-        setStartOpen(false);
-        setComputerOpen(true);
-      });
+      game.events.on("ftrman:open-about", () => openPopup("about"));
+      game.events.on("ftrman:open-tv", () => openPopup("tv"));
+      game.events.on("ftrman:open-computer", () => openPopup("computer"));
     })();
 
     return () => {
@@ -417,14 +457,31 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
     };
   }, []);
 
-  // Popup kebuka -> pause scene; nutup -> resume lagi
+  // Popup kebuka -> pause scene AKTIF; nutup -> resume lagi.
+  // Pakai SceneManager.pause(key)/resume(key) (antrean Phaser), bukan
+  // scene.pause() langsung: pause() langsung menyetel status PAUSED tapi
+  // resume() kemudian bisa tidak jalan kalau statusnya sudah bukan
+  // PAUSED (mis. scene diganti scene.start). Dengan membaca status dari
+  // sys.settings kita hanya resume scene yang memang sedang PAUSED.
   useEffect(() => {
-    const scene = gameRef.current?.scene.getScene(SCENE_KEY);
-    if (!scene) return;
+    const mgr = gameRef.current?.scene;
+    if (!mgr) return;
     if (anyPopupOpen) {
-      scene.scene.pause();
+      // Segarkan scene aktif dari status semua scene.
+      for (const k of SCENE_KEYS) {
+        const sc = mgr.getScene(k);
+        if (sc && sc.sys.settings.status !== PHASER_PAUSED) {
+          activeSceneRef.current = k;
+          break;
+        }
+      }
+      mgr.pause(activeSceneRef.current);
     } else {
-      scene.scene.resume();
+      const k = activeSceneRef.current;
+      const sc = mgr.getScene(k);
+      if (sc && sc.sys.settings.status === PHASER_PAUSED) {
+        mgr.resume(k);
+      }
     }
   }, [anyPopupOpen]);
 
@@ -437,6 +494,18 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
     >
       {/* Host canvas Phaser (di-stretch penuh layar via CSS) */}
       <div ref={hostRef} className="game-overlay-host" />
+
+      {/* ===== Tombol pause HP: pojok kiri atas, khusus HP landscape ===== */}
+      {!showControlsIntro && !anyPopupOpen && !busMenuOpen && (
+        <button
+          type="button"
+          className="game-touch-btn game-touch-pause-corner"
+          aria-label={tt(lang, "Jeda", "Pause")}
+          onClick={() => setPauseOpen(true)}
+        >
+          ☰
+        </button>
+      )}
 
       {/* ===== Tombol sentuh HP: cuma tampil di HP landscape (CSS) ===== */}
       {!showControlsIntro && !anyPopupOpen && !busMenuOpen && (
@@ -466,14 +535,6 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
               ▶
             </button>
             <div className="game-touch-controls-right">
-              <button
-                type="button"
-                className="game-touch-btn game-touch-btn-pause"
-                aria-label={tt(lang, "Jeda", "Pause")}
-                onClick={() => setPauseOpen(true)}
-              >
-                ☰
-              </button>
               <button
                 type="button"
                 className="game-touch-btn game-touch-btn-main"
@@ -550,7 +611,12 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
           role="dialog"
           aria-modal="true"
           aria-label={tt(lang, "Profil Fathir Akbar", "Fathir Akbar's profile")}
-          onClick={() => setAboutOpen(false)} // klik backdrop = tutup
+          onClick={() => {
+            // Tap yang membuka popup (tombol F HP) tidak boleh langsung
+            // menutup popup ini lewat backdrop.
+            if (performance.now() - popupOpenedAtRef.current > 600)
+              setAboutOpen(false);
+          }} // klik backdrop = tutup (sesudah jeda buka)
         >
           <div
             className="game-popup-card"
@@ -610,7 +676,9 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
           role="dialog"
           aria-modal="true"
           aria-label={tt(lang, "TV ruangan", "Room TV")}
-          onClick={closeTv} // klik luar TV = matikan
+          onClick={() => {
+            if (performance.now() - popupOpenedAtRef.current > 600) closeTv();
+          }} // klik luar TV = matikan (sesudah jeda buka)
         >
           <div className="game-tv-set" onClick={(e) => e.stopPropagation()}>
             <button
@@ -642,7 +710,10 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
           role="dialog"
           aria-modal="true"
           aria-label="Komputer FTRMAN"
-          onClick={() => setComputerOpen(false)} // klik luar monitor = matikan
+          onClick={() => {
+            if (performance.now() - popupOpenedAtRef.current > 600)
+              setComputerOpen(false);
+          }} // klik luar monitor = matikan (sesudah jeda buka)
         >
           <button
             type="button"
