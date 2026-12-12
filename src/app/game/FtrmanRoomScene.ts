@@ -544,6 +544,9 @@ export default class FtrmanRoomScene extends Phaser.Scene {
   // Antrian dialog berurutan (misal percakapan dengan kucing).
   private dialogLines: DialogLine[] = [];
   private dialogIndex = 0;
+  // Setelah dialog tutup, interact ditahan 500 ms supaya spam E/ketukan
+  // tidak langsung masuk lagi ke dialog/objek yang sama (anti-loop).
+  private interactBlockedUntil = 0;
 
   constructor() {
     super("FtrmanRoom");
@@ -993,6 +996,7 @@ export default class FtrmanRoomScene extends Phaser.Scene {
 
     if (
       nearest &&
+      this.time.now >= this.interactBlockedUntil &&
       (Phaser.Input.Keyboard.JustDown(this.keyE) || touchInput.interactPressed)
     ) {
       touchInput.interactPressed = false;
@@ -1200,6 +1204,7 @@ export default class FtrmanRoomScene extends Phaser.Scene {
     if (onKey) this.input.keyboard?.off("keydown", onKey);
     this.dialog.destroy();
     this.dialog = undefined;
+    this.interactBlockedUntil = this.time.now + 500;
   }
 
   // Keluar lewat pintu: fade sebentar lalu pindah ke scene luar "House".

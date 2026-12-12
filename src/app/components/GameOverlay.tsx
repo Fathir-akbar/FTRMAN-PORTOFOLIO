@@ -712,21 +712,32 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
                     </p>
                     <ul className="win-gallery">
                       {galleryItems.map((item) => (
-                        <li key={`${item.name}-${item.image}`}>
+                        <li key={item.id ? `upload-${item.id}` : `${item.name}-${item.image}`}>
                           <button
                             type="button"
                             className="win-gallery-card"
                             onClick={() => setPreview(item)}
                           >
                             <span className="win-gallery-shot">
-                              <Image
-                                src={item.image}
-                                alt={`${tt(lang, "Cuplikan web", "Web screenshot")} ${item.name}`}
-                                width={1918}
-                                height={948}
-                                sizes="(max-width: 720px) 70vw, 180px"
-                                className="win-gallery-img"
-                              />
+                              {item.image.startsWith("data:image/") ? (
+                                // eslint-disable-next-line @next/next/no-img-element -- data URL upload tidak boleh lewat optimizer Next (gambar besar bisa gagal tampil)
+                                <img
+                                  src={item.image}
+                                  alt={`${tt(lang, "Cuplikan web", "Web screenshot")} ${item.name}`}
+                                  width={1918}
+                                  height={948}
+                                  className="win-gallery-img"
+                                />
+                              ) : (
+                                <Image
+                                  src={item.image}
+                                  alt={`${tt(lang, "Cuplikan web", "Web screenshot")} ${item.name}`}
+                                  width={1918}
+                                  height={948}
+                                  sizes="(max-width: 720px) 70vw, 180px"
+                                  className="win-gallery-img"
+                                />
+                              )}
                             </span>
                             <span className="win-gallery-meta">
                               <span className="win-gallery-name">{item.name}</span>
@@ -1004,14 +1015,25 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
                   </div>
 
                   <div className="win-preview-body">
-                    <Image
-                      src={preview.image}
-                      alt={`${tt(lang, "Pratinjau web", "Web preview")} ${preview.name}`}
-                      width={1918}
-                      height={948}
-                      sizes="(max-width: 720px) 92vw, 820px"
-                      className="win-preview-img"
-                    />
+                    {preview.image.startsWith("data:image/") ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- data URL upload tidak boleh lewat optimizer Next (gambar besar bisa gagal tampil)
+                      <img
+                        src={preview.image}
+                        alt={`${tt(lang, "Pratinjau web", "Web preview")} ${preview.name}`}
+                        width={1918}
+                        height={948}
+                        className="win-preview-img"
+                      />
+                    ) : (
+                      <Image
+                        src={preview.image}
+                        alt={`${tt(lang, "Pratinjau web", "Web preview")} ${preview.name}`}
+                        width={1918}
+                        height={948}
+                        sizes="(max-width: 720px) 92vw, 820px"
+                        className="win-preview-img"
+                      />
+                    )}
                   </div>
 
                   <div className="win-preview-tools" aria-hidden="true">
