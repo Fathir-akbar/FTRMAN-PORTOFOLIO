@@ -12,6 +12,7 @@ import {
 } from "simple-icons";
 import type { SimpleIcon } from "simple-icons";
 import Reveal from "./Reveal";
+import { tt, useLang } from "../lang";
 
 type Skill = { name: string; level: number } & (
   | { icon: SimpleIcon }
@@ -32,7 +33,7 @@ const SKILLS: Skill[] = [
 type SkillsProps = { darkMode: boolean };
 
 export default function Skills({ darkMode }: SkillsProps) {
-  const gridRef = useRef<HTMLDivElement>(null);
+  const lang = useLang();  const gridRef = useRef<HTMLDivElement>(null);
   const [inView, setInView] = useState(false);
 
   useEffect(() => {
@@ -63,7 +64,7 @@ export default function Skills({ darkMode }: SkillsProps) {
             Skills
           </h2>
           <p className={`mb-10 text-sm ${darkMode ? "text-white/60" : "text-black/50"}`}>
-            Teknologi yang aku pakai
+            {tt(lang, "Teknologi yang aku pakai", "Technologies I use")}
           </p>
           <div
             ref={gridRef}

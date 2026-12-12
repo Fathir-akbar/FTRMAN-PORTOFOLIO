@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { tt, useLang } from "../lang";
 
 type BackToTopProps = { darkMode: boolean };
 
 export default function BackToTop({ darkMode }: BackToTopProps) {
+  const lang = useLang();
   const [visible, setVisible] = useState(false);
 
   // Show the button once the page has been scrolled down a bit.
@@ -24,7 +26,7 @@ export default function BackToTop({ darkMode }: BackToTopProps) {
     <button
       type="button"
       onClick={scrollToTop}
-      aria-label="Kembali ke atas"
+      aria-label={tt(lang, "Kembali ke atas", "Back to top")}
       className={`fixed bottom-5 right-5 z-40 flex h-11 w-11 items-center justify-center rounded-full border text-lg shadow-lg backdrop-blur-sm transition-all duration-300 hover:scale-110 ${
         visible
           ? "translate-y-0 opacity-100"

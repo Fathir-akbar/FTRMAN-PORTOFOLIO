@@ -2,16 +2,17 @@
 
 import { useEffect, useState } from "react";
 import Image from "next/image";
-
-const NAV_LINKS = [
-  { href: "#hero", label: "Home" },
-  { href: "#about", label: "About" },
-  { href: "#closing", label: "Contact" },
-];
+import { tt, useLang } from "../lang";
 
 type NavbarProps = { darkMode: boolean; onToggleTheme: () => void };
 
 export default function Navbar({ darkMode, onToggleTheme }: NavbarProps) {
+  const lang = useLang();
+  const NAV_LINKS = [
+    { href: "#hero", label: tt(lang, "Beranda", "Home") },
+    { href: "#about", label: tt(lang, "Tentang", "About") },
+    { href: "#closing", label: tt(lang, "Kontak", "Contact") },
+  ];
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
@@ -65,7 +66,7 @@ export default function Navbar({ darkMode, onToggleTheme }: NavbarProps) {
         <button
           type="button"
           onClick={onToggleTheme}
-          aria-label="Toggle light and dark mode"
+          aria-label={tt(lang, "Ganti mode terang dan gelap", "Toggle light and dark mode")}
           className={`flex h-9 items-center rounded-full border p-1 transition-all duration-500 ${
             scrolled ? "w-14" : "w-16"
           } ${

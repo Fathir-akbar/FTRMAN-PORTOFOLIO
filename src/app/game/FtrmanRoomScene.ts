@@ -7,13 +7,19 @@
 // Interaksi (dekati + tekan E):
 //  - Meja komputer -> layar komputer besar (desktop FTR-OS)
 //  - Bingkai foto  -> popup profil About
-// Pintu keluar rumah hanya dekorasi dummy; menu pause dipakai untuk keluar.
+//  - Pintu         -> scene luar "House" (public/images/rumah-sore.png)
+//  - TV tembok     -> popup siaran berita; baru bisa dipakai setelah pemain
+//                     keluar rumah lalu balik lagi (sebelum itu layar hitam)
+// Di luar: Sawah (public/images/pegunungan-sore.png). Lihat OutdoorScene.ts.
 //
 // Ruangan digambar prosedural (pixel art) & di-upscale NEAREST; karakter
-// memakai dua spritesheet walk cycle 6 frame (kanan & kiri) di
-// public/images/ftrman-walk-right.png dan ftrman-walk-left.png.
+// memakai empat spritesheet 6 frame (walk & run, kanan & kiri) di
+// public/images/hero-{walk,run}-{right,left}.png.
 
 import Phaser from "phaser";
+import OutdoorScene, { HOUSE_PLACE, SAWAH_PLACE } from "./OutdoorScene";
+import { markMeteorNewsSeen } from "./progress";
+import { t } from "../lang";
 
 // Viewport game 480x270 (16:9) di-FIT ke layar; kamera zoom 2x biar pixel
 // tajam dan kamar terasa luas.
@@ -28,20 +34,22 @@ const ROOM_H = 178;
 // Garis lantai: tembok dari atas sampai sini, sisanya lantai kayu.
 // Tembok setinggi 132 vs karakter 76 -> proporsi kamar terasa pas.
 const FLOOR_Y = 132;
-// Frame karakter punya baris transparan di bawah sepatu, jadi origin
-// diturunkan biar telapak kaki beneran nempel papan lantai.
-const PLAYER_Y = FLOOR_Y + 6;
-const SHADOW_Y = PLAYER_Y - 6;
+// Frame karakter sekarang rata bawah (tapak kaki di baris terakhir),
+// jadi origin (0.5, 1) menaruh telapak tepat di garis lantai.
+const PLAYER_Y = FLOOR_Y + 2;
+const SHADOW_Y = FLOOR_Y;
 
-// Spritesheet karakter (6 frame walk cycle): helm putih, jaket oranye,
-// dasi merah, celana putih. Kanvas 46x80, kaki di y=79.
+// Spritesheet karakter (6 frame per animasi, walk & run): helm putih, jaket
+// oranye, dasi merah, celana putih. Kanvas 64x88, tapak kaki di y=87.
 // Animasi kanan & kiri terpisah supaya arah hadap tidak di-flip di tengah
-// siklus (nanti sheet kiri bisa diganti art khusus kiri).
-const PLAYER_FRAME_W = 46;
-const PLAYER_FRAME_H = 80;
+// siklus.
+const PLAYER_FRAME_W = 64;
+const PLAYER_FRAME_H = 88;
 const PLAYER_FRAME_COUNT = 6;
-const PLAYER_KEY_RIGHT = "ftrman-walk-right";
-const PLAYER_KEY_LEFT = "ftrman-walk-left";
+const PLAYER_KEY_WALK_RIGHT = "hero-walk-right";
+const PLAYER_KEY_WALK_LEFT = "hero-walk-left";
+const PLAYER_KEY_RUN_RIGHT = "hero-run-right";
+const PLAYER_KEY_RUN_LEFT = "hero-run-left";
 
 // Posisi objek (koordinat dunia) — ngikutin komposisi referensi:
 // jendela + kasur di kiri, foto di atas kasur, meja di tengah, pintu di kanan.
@@ -53,15 +61,25 @@ const CAT_POSTER_Y = 56;
 // Bingkai foto dipindah ke kiri komputer (di samping rak dinding).
 const FRAME_X = 222;
 const FRAME_Y = 56;
-const SAMURAI_POSTER_X = 154;
-const SAMURAI_POSTER_Y = 74;
-const MEME_POSTER_X = SAMURAI_POSTER_X;
+const MEME_POSTER_X = 154;
 const MEME_POSTER_Y = 42;
+// Poster samurai: di samping kanan poster meme, sejajar tingginya.
+const SAMURAI_POSTER_X = 186;
+const SAMURAI_POSTER_Y = MEME_POSTER_Y;
+// Poster Omen: di bawah poster meme.
+const OMEN_POSTER_X = MEME_POSTER_X;
+const OMEN_POSTER_Y = 76;
 const SHELF_X = 246;
 const SHELF_Y = 54;
 const DESK_X = 300;
 const RUG_X = 300;
 const DOOR_X = 492;
+// TV tembok di sebelah kiri pintu.
+const TV_X = 412;
+const TV_Y = 72;
+// Layar TV: di dalam tekstur 58x42, sisinya 4..54 x 4..34.
+const TV_SCREEN_W = 50;
+const TV_SCREEN_H = 28;
 
 // Palet warna ruangan (diambil dari referensi: teal + kayu hangat).
 const WALL = 0x4d7c74;
@@ -429,6 +447,29 @@ function drawShadow(scene: Phaser.Scene, key: string): void {
   g.destroy();
 }
 
+// TV tembok 58x42: bezel gelap, layar hitam (gambar berita ditempel di
+// create() saat TV sudah menyala), dan bracket ke dinding.
+function drawWallTv(scene: Phaser.Scene, key: string): void {
+  const g = scene.add.graphics();
+  g.setVisible(false);
+  // Bracket dinding di belakang TV
+  g.fillStyle(0x24262c, 1);
+  g.fillRect(24, 30, 10, 12);
+  // Bezel
+  g.fillStyle(0x1a1c22, 1);
+  g.fillRect(0, 0, 58, 38);
+  g.fillStyle(0x2f333c, 1);
+  g.fillRect(1, 1, 56, 1);
+  // Layar hitam
+  g.fillStyle(0x0a0a0e, 1);
+  g.fillRect(4, 4, 50, 30);
+  // LED standby
+  g.fillStyle(0x3a3f4a, 1);
+  g.fillRect(27, 36, 4, 2);
+  g.generateTexture(key, 58, 42);
+  g.destroy();
+}
+
 // Ikon kaca pembesar untuk hint interaksi.
 function drawMagnifier(scene: Phaser.Scene, key: string): void {
   const g = scene.add.graphics();
@@ -453,12 +494,27 @@ function drawDust(scene: Phaser.Scene, key: string): void {
   g.destroy();
 }
 
+// TV baru menyala setelah pemain keluar lewat pintu depan lalu masuk lagi.
+// Flag ini di luar instance scene supaya nilainya tidak hilang saat scene
+// dibuat ulang (scene.start menghancurkan lalu membuat ulang scene).
+let hasBeenOutside = false;
+
+// Satu baris dialog: siapa bicara, teksnya, dan gambar yang tampil.
+type DialogLine = {
+  speaker: string;
+  text: string;
+  portraitKey?: string;
+};
+
 type Interactable = {
   x: number;
   radius: number;
   hintY: number;
   hint: Phaser.GameObjects.Container;
-  event: string;
+  // Pindah scene langsung dari scene ini (misal pintu).
+  action?: () => void;
+  // Atau kirim event ke React lewat game.events (misal buka popup).
+  event?: string;
 };
 
 export default class FtrmanRoomScene extends Phaser.Scene {
@@ -469,10 +525,26 @@ export default class FtrmanRoomScene extends Phaser.Scene {
   private keyShift!: Phaser.Input.Keyboard.Key;
   private player!: Phaser.GameObjects.Sprite;
   private shadow!: Phaser.GameObjects.Image;
+  private playerSheet = PLAYER_KEY_WALK_RIGHT;
+  private facingLeft = false;
+  private lastPuffAt = 0;
+  private leaving = false;
   private interactables: Interactable[] = [];
+  // Posisi spawn yang diminta scene sebelumnya (misal masuk lewat pintu depan).
+  private spawnX = 260;
+  // Kotak dialog gaya visual novel (gambar karakter + teks) di layar.
+  private dialog?: Phaser.GameObjects.Container;
+  private dialogOpenedAt = 0;
+  // Antrian dialog berurutan (misal percakapan dengan kucing).
+  private dialogLines: DialogLine[] = [];
+  private dialogIndex = 0;
 
   constructor() {
     super("FtrmanRoom");
+  }
+
+  init(data?: { spawnX?: number }): void {
+    this.spawnX = data?.spawnX ?? 260;
   }
 
   preload(): void {
@@ -485,26 +557,36 @@ export default class FtrmanRoomScene extends Phaser.Scene {
     // Foto-foto yang dipajang di atas kasur
     this.load.image("cat-poster-image", "/images/catfoto.png");
     this.load.image("samurai-poster-image", "/images/samurai.png");
+    this.load.image("omen-poster-image", "/images/omen.png");
+    // Siaran berita yang muncul di TV setelah pemain kembali ke kamar
+    this.load.image("tv-berita", "/images/berita-meteor.png");
+    // Potret karakter buat kotak dialog (bagian bawahnya dipotong pas dipasang)
+    this.load.image("ftrman-action", "/images/FTRMAN-action.png");
     this.load.image("meme-prabowo", "/images/meme-prabowo.png");
-    // Karakter: dua spritesheet walk cycle 6 frame (kanan & kiri)
-    this.load.spritesheet(PLAYER_KEY_RIGHT, "/images/ftrman-walk-right.png", {
-      frameWidth: PLAYER_FRAME_W,
-      frameHeight: PLAYER_FRAME_H,
-    });
-    this.load.spritesheet(PLAYER_KEY_LEFT, "/images/ftrman-walk-left.png", {
-      frameWidth: PLAYER_FRAME_W,
-      frameHeight: PLAYER_FRAME_H,
-    });
+    // Karakter: empat spritesheet 6 frame (walk & run, kanan & kiri)
+    for (const key of [
+      PLAYER_KEY_WALK_RIGHT,
+      PLAYER_KEY_WALK_LEFT,
+      PLAYER_KEY_RUN_RIGHT,
+      PLAYER_KEY_RUN_LEFT,
+    ]) {
+      this.load.spritesheet(key, `/images/${key}.png`, {
+        frameWidth: PLAYER_FRAME_W,
+        frameHeight: PLAYER_FRAME_H,
+      });
+    }
   }
 
   create(): void {
     this.interactables = [];
+    this.leaving = false;
 
     // --- Tekstur pixel ---
     drawRoomBg(this, "room-bg");
     drawWindow(this, "window");
     drawPosterFrame(this, "cat-poster-frame", 30, 42);
     drawPosterFrame(this, "samurai-poster-frame", 20, 26);
+    drawPosterFrame(this, "omen-poster-frame", 26, 26);
     drawPosterFrame(this, "meme-poster-frame", 24, 24);
     drawPhotoFrame(this, "photo-frame");
     drawShelf(this, "wall-shelf");
@@ -516,26 +598,29 @@ export default class FtrmanRoomScene extends Phaser.Scene {
     drawShadow(this, "shadow");
     drawMagnifier(this, "magnifier");
     drawDust(this, "dust");
+    drawWallTv(this, "wall-tv");
     // Walk cycle 6 frame per arah; ~0.67 detik per siklus biar langkah
-    // gak keliatan geser. Dua animasi terpisah -> tidak ada flip di tengah.
-    this.anims.create({
-      key: "walk-right",
-      frames: this.anims.generateFrameNumbers(PLAYER_KEY_RIGHT, {
-        start: 0,
-        end: PLAYER_FRAME_COUNT - 1,
-      }),
-      frameRate: 9,
-      repeat: -1,
-    });
-    this.anims.create({
-      key: "walk-left",
-      frames: this.anims.generateFrameNumbers(PLAYER_KEY_LEFT, {
-        start: 0,
-        end: PLAYER_FRAME_COUNT - 1,
-      }),
-      frameRate: 9,
-      repeat: -1,
-    });
+    // gak keliatan geser. Animasi terpisah -> tidak ada flip di tengah.
+    // Run pakai frameRate lebih tinggi biar langkahnya terasa cepat.
+    const anims: Array<[string, string, number]> = [
+      ["walk-right", PLAYER_KEY_WALK_RIGHT, 9],
+      ["walk-left", PLAYER_KEY_WALK_LEFT, 9],
+      ["run-right", PLAYER_KEY_RUN_RIGHT, 18],
+      ["run-left", PLAYER_KEY_RUN_LEFT, 18],
+    ];
+    for (const [key, sheet, frameRate] of anims) {
+      // Animasi disimpan global: jangan buat ulang saat balik dari scene lain.
+      if (this.anims.exists(key)) continue;
+      this.anims.create({
+        key,
+        frames: this.anims.generateFrameNumbers(sheet, {
+          start: 0,
+          end: PLAYER_FRAME_COUNT - 1,
+        }),
+        frameRate,
+        repeat: -1,
+      });
+    }
 
     // --- Latar ruangan ---
     this.add.image(0, 0, "room-bg").setOrigin(0, 0).setDepth(0);
@@ -567,6 +652,15 @@ export default class FtrmanRoomScene extends Phaser.Scene {
       Math.min(14 / samuraiPoster.width, 20 / samuraiPoster.height)
     );
     this.add
+      .image(OMEN_POSTER_X, OMEN_POSTER_Y, "omen-poster-frame")
+      .setDepth(2);
+    const omenPoster = this.add
+      .image(OMEN_POSTER_X, OMEN_POSTER_Y, "omen-poster-image")
+      .setDepth(3);
+    omenPoster.setScale(
+      Math.min(22 / omenPoster.width, 22 / omenPoster.height)
+    );
+    this.add
       .image(MEME_POSTER_X, MEME_POSTER_Y, "meme-poster-frame")
       .setDepth(2);
     const memePoster = this.add
@@ -591,6 +685,19 @@ export default class FtrmanRoomScene extends Phaser.Scene {
       .setOrigin(0.5, 1)
       .setDisplaySize(24, 26)
       .setDepth(4.3);
+    // Nama kucing kecil tepat di atas kucing.
+    const catName = this.add
+      .text(BED_X + 18, FLOOR_Y - 44, "jepri", {
+        fontFamily: "Arial, Helvetica, sans-serif",
+        fontSize: "7px",
+        color: "#ffffff",
+        stroke: "#000000",
+        strokeThickness: 2,
+      })
+      .setOrigin(0.5, 1)
+      .setDepth(5)
+      .setResolution(3);
+    catName.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
     this.add.image(DESK_X, FLOOR_Y, "desk-pc").setOrigin(0.5, 1).setDepth(4);
     // Isi layar monitor: wallpaper Windows 11 (rect layar 32x19 di tekstur meja)
     this.add
@@ -598,6 +705,24 @@ export default class FtrmanRoomScene extends Phaser.Scene {
       .setDisplaySize(32, 19)
       .setDepth(4.5);
     this.add.image(DOOR_X, FLOOR_Y, "door").setOrigin(0.5, 1).setDepth(2);
+
+    // --- TV tembok: hitam saat awal, menyala setelah pemain balik dari luar ---
+    this.add.image(TV_X, TV_Y, "wall-tv").setDepth(2);
+    if (hasBeenOutside) {
+      const berita = this.add
+        .image(TV_X, TV_Y - 2, "tv-berita")
+        .setDepth(3);
+      berita.setScale(
+        Math.min(TV_SCREEN_W / berita.width, TV_SCREEN_H / berita.height)
+      );
+      // Cahaya biru tipis dari layar TV
+      this.add
+        .image(TV_X, TV_Y, "glow")
+        .setDepth(2.5)
+        .setTint(0x9fd8ff)
+        .setAlpha(0.16)
+        .setScale(1.1);
+    }
 
     // --- Partikel debu di cahaya jendela ---
     for (let i = 0; i < 14; i++) {
@@ -621,20 +746,21 @@ export default class FtrmanRoomScene extends Phaser.Scene {
     }
 
     // --- Hint interact: kaca pembesar + badge "E" ---
-    const makeHint = (x: number, y: number) =>
-      this.add
-        .container(x, y, [
-          this.add.image(0, 0, "magnifier"),
-          this.add
-            .text(9, 3, "E", {
-              fontFamily: "monospace",
-              fontSize: "8px",
-              color: "#ffa52d",
-            })
-            .setResolution(2),
-        ])
+    const makeHint = (x: number, y: number) => {
+      const badge = this.add
+        .text(9, 3, "E", {
+          fontFamily: "monospace",
+          fontSize: "8px",
+          color: "#ffa52d",
+        })
+        .setResolution(4);
+      // Tulisan tetap halus walau game memakai mode pixelArt.
+      badge.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+      return this.add
+        .container(x, y, [this.add.image(0, 0, "magnifier"), badge])
         .setDepth(9)
         .setVisible(false);
+    };
 
     this.interactables = [
       {
@@ -651,15 +777,52 @@ export default class FtrmanRoomScene extends Phaser.Scene {
         hint: makeHint(DESK_X, 66),
         event: "ftrman:open-computer",
       },
+      {
+        x: DOOR_X,
+        radius: 34,
+        hintY: 62,
+        hint: makeHint(DOOR_X, 62),
+        action: () => this.goToHouse(),
+      },
+      {
+        // Kucing di kasur: interact buat ngobrol sama Jepri.
+        x: BED_X + 18,
+        radius: 30,
+        hintY: FLOOR_Y - 62,
+        hint: makeHint(BED_X + 18, FLOOR_Y - 62),
+        action: () => this.showCatDialog(),
+      },
     ];
 
+    // TV cuma bisa dipakai kalau layarnya sudah menyala (setelah balik dari luar).
+    if (hasBeenOutside) {
+      this.interactables.push({
+        x: TV_X,
+        radius: 34,
+        hintY: TV_Y - 34,
+        hint: makeHint(TV_X, TV_Y - 34),
+        event: "ftrman:open-tv",
+      });
+    }
+
+    // Popup TV ditutup dari React -> munculkan sub di bawah karakter.
+    this.game.events.on("ftrman:tv-closed", this.showTvSubtitle, this);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.game.events.off("ftrman:tv-closed", this.showTvSubtitle, this);
+    });
+
     // --- Player side-view ---
+    const startX = Phaser.Math.Clamp(
+      this.spawnX,
+      PLAYER_FRAME_W / 2 + 3,
+      ROOM_W - PLAYER_FRAME_W / 2 - 3
+    );
     this.shadow = this.add
-      .image(260, SHADOW_Y, "shadow")
+      .image(startX, SHADOW_Y, "shadow")
       .setOrigin(0.5, 0)
       .setDepth(5);
     this.player = this.add
-      .sprite(260, PLAYER_Y, PLAYER_KEY_RIGHT, 0)
+      .sprite(startX, PLAYER_Y, PLAYER_KEY_WALK_RIGHT, 0)
       .setDepth(6)
       .setOrigin(0.5, 1);
 
@@ -683,39 +846,98 @@ export default class FtrmanRoomScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
+    // Dialog terbuka: karakter berhenti jalan, tidak bisa interact apa pun.
+    // Klik / tekan key apa saja buat nutup (lihat closeDialog).
+    if (this.dialog) {
+      this.player.stop();
+      this.player.anims.timeScale = 1;
+      this.lastPuffAt = 0;
+      this.playerSheet = this.facingLeft
+        ? PLAYER_KEY_WALK_LEFT
+        : PLAYER_KEY_WALK_RIGHT;
+      this.player.setTexture(this.playerSheet, 0);
+      this.shadow.x = this.player.x;
+      return;
+    }
+
     const left = this.cursors.left.isDown || this.keyA.isDown;
     const right = this.cursors.right.isDown || this.keyD.isDown;
     const moving = left !== right;
     // Lari sambil jalan (tombol Shift)
     const running = moving && this.keyShift.isDown;
-    const speed = running ? 0.125 : 0.062; // px per ms
+    const speed = running ? 0.26 : 0.062; // px per ms
 
+    if (moving) this.facingLeft = left;
     if (moving) {
-      this.player.x += (right ? speed : -speed) * delta;
-      this.player.x = Phaser.Math.Clamp(
-        this.player.x,
+      // Posisi tujuan + clamp: kalau sudah mentok di tepi, posisi tidak berubah.
+      const nextX = Phaser.Math.Clamp(
+        this.player.x + (right ? speed : -speed) * delta,
         PLAYER_FRAME_W / 2 + 3,
         ROOM_W - PLAYER_FRAME_W / 2 - 3
       );
-      // Arah hadap dipilih dari spritesheet-nya sendiri, bukan flipX,
-      // jadi animasi tidak pernah berbalik/muter di tengah siklus.
-      const walkingKey = left ? PLAYER_KEY_LEFT : PLAYER_KEY_RIGHT;
-      if (this.player.texture.key !== walkingKey) {
-        this.player.setTexture(walkingKey, 0);
-        this.player.play(left ? "walk-left" : "walk-right");
+      const stepped = nextX !== this.player.x;
+      this.player.x = nextX;
+
+      if (stepped) {
+        // Arah hadap dipilih dari spritesheet-nya sendiri, bukan flipX,
+        // jadi animasi tidak pernah berbalik/muter di tengah siklus.
+        const animKey = running
+          ? left ? "run-left" : "run-right"
+          : left ? "walk-left" : "walk-right";
+        this.playerSheet = running
+          ? left ? PLAYER_KEY_RUN_LEFT : PLAYER_KEY_RUN_RIGHT
+          : left ? PLAYER_KEY_WALK_LEFT : PLAYER_KEY_WALK_RIGHT;
+        // Ganti animasi hanya kalau animasinya beda, biar frame tidak reset.
+        // `isPlaying` dicek juga: setelah berhenti, animasi lama dihentikan tapi
+        // namanya masih tersimpan, jadi play() wajib dipanggil lagi.
+        if (
+          this.player.anims.currentAnim?.key !== animKey ||
+          !this.player.anims.isPlaying
+        ) {
+          this.player.play(animKey);
+        }
+        this.player.anims.timeScale = 1;
       } else {
-        this.player.play(left ? "walk-left" : "walk-right", true);
+        // Mentok di tepi = tidak benar-benar bergerak: pakai pose berdiri.
+        this.player.stop();
+        this.player.anims.timeScale = 1;
+        this.lastPuffAt = 0;
+        this.playerSheet = this.facingLeft
+          ? PLAYER_KEY_WALK_LEFT
+          : PLAYER_KEY_WALK_RIGHT;
+        this.player.setTexture(this.playerSheet, 0);
       }
-      // Animasi ikut lebih cepat pas lari
-      this.player.anims.timeScale = running ? 1.7 : 1;
+      // Debu kecil ngepul di belakang kaki pas lari
+      if (stepped && running && this.time.now - this.lastPuffAt > 90) {
+        this.lastPuffAt = this.time.now;
+        const back = right ? -8 : 8;
+        const puff = this.add
+          .image(this.player.x + back, FLOOR_Y - 1, "dust")
+          .setDepth(5.5)
+          .setTint(0xd9c3a0)
+          .setScale(2)
+          .setAlpha(0.45);
+        this.tweens.add({
+          targets: puff,
+          x: puff.x + back,
+          y: puff.y - 4,
+          scale: 3.2,
+          alpha: 0,
+          duration: 380,
+          ease: "Quad.easeOut",
+          onComplete: () => puff.destroy(),
+        });
+      }
     } else {
       this.player.stop();
       this.player.anims.timeScale = 1;
-      // Frame 0 (berdiri) dipakai sebagai pose idle, sesuai arah terakhir
-      const idleKey = this.player.texture.key === PLAYER_KEY_LEFT
-        ? PLAYER_KEY_LEFT
-        : PLAYER_KEY_RIGHT;
-      this.player.setTexture(idleKey, 0);
+      this.lastPuffAt = 0;
+      // Frame 0 (berdiri) dipakai sebagai pose idle, sesuai arah terakhir.
+      // Sheet lari diganti sheet jalan dulu, supaya berhenti = berdiri biasa.
+      this.playerSheet = this.facingLeft
+        ? PLAYER_KEY_WALK_LEFT
+        : PLAYER_KEY_WALK_RIGHT;
+      this.player.setTexture(this.playerSheet, 0);
     }
 
     // Kamera nyusul lebih cepat pas lari biar gak ketinggalan (vertikal tetap)
@@ -747,8 +969,219 @@ export default class FtrmanRoomScene extends Phaser.Scene {
     }
 
     if (nearest && Phaser.Input.Keyboard.JustDown(this.keyE)) {
-      this.game.events.emit(nearest.event);
+      if (nearest.action) nearest.action();
+      else if (nearest.event) this.game.events.emit(nearest.event);
     }
+  }
+
+  // Dialog setelah popup TV ditutup: kotak besar + gambar karakter.
+  private showTvSubtitle(): void {
+    // Buka rute bis "malang city(story)" setelah berita ditonton.
+    markMeteorNewsSeen();
+    this.showDialogSequence([
+      { speaker: "FTRMAN", text: t("wah malam ini ada hujan meteor?", "wow, there's a meteor shower tonight?"), portraitKey: "ftrman-action" },
+    ]);
+  }
+
+  // Percakapan dengan kucing Jepri saat diinteract: Jepri duluan, lalu dibalas FTRMAN.
+  private showCatDialog(): void {
+    this.showDialogSequence([
+      { speaker: "jepri", text: "meow", portraitKey: "cat-sitting" },
+      { speaker: "FTRMAN", text: "...", portraitKey: "ftrman-action" },
+      { speaker: "FTRMAN", text: "miauw?", portraitKey: "ftrman-action" },
+    ]);
+  }
+
+  // Tampilkan dialog satu baris dari antrian.
+  private showDialogSequence(lines: DialogLine[]): void {
+    this.dialogLines = lines;
+    this.dialogIndex = 0;
+    const line = lines[0];
+    if (!line) return;
+    this.showDialog(line);
+  }
+
+  // Lanjut ke baris dialog berikutnya, atau tutup kalau sudah habis.
+  private advanceDialog(): void {
+    this.dialogIndex++;
+    const line = this.dialogLines[this.dialogIndex];
+    if (!line) {
+      this.dialogLines = [];
+      this.dialogIndex = 0;
+      this.closeDialog();
+      return;
+    }
+    this.showDialog(line);
+  }
+
+  // Kotak dialog gaya visual novel: gambar pembicara di luar kotak, di atas
+  // tepi kiri atas, nama kecil persis di sampingnya, teks di dalam kotak.
+  // Klik / tekan key apa saja buat lanjut atau nutup. Kotak nempel di layar
+  // kamera, bukan di karakter.
+  private showDialog(line: DialogLine): void {
+    this.closeDialog(false);
+    // Sembunyikan hint E selama dialog terbuka.
+    for (const item of this.interactables) item.hint.setVisible(false);
+    const view = this.cameras.main.worldView;
+    const boxW = Math.min(view.width - 16, 260);
+    const boxH = 52;
+    const boxX = view.centerX - boxW / 2;
+    const boxY = view.bottom - boxH - 8;
+
+    // Panel hitam + border putih (tanpa sudut membulat, ikut pixel art).
+    const panel = this.add.graphics();
+    panel.fillStyle(0x000000, 0.9);
+    panel.fillRect(boxX, boxY, boxW, boxH);
+    panel.lineStyle(2, 0xffffff, 1);
+    panel.strokeRect(boxX + 1, boxY + 1, boxW - 2, boxH - 2);
+
+    // Gambar pembicara menempel langsung pada tepi atas kiri kotak dialog.
+    // FTRMAN sekarang ditampilkan utuh tanpa dipotong sama sekali.
+    // Untuk karakter lain gambar juga dipakai apa adanya dulu.
+    const portraitX = boxX + 6;
+    const isFtrman =
+      line.portraitKey === "ftrman-action" || !line.portraitKey;
+    const portrait = this.add.image(
+      portraitX,
+      isFtrman ? boxY : boxY + 4,
+      line.portraitKey ?? "ftrman-action"
+    );
+    portrait.setOrigin(0, 1); // sisi bawah gambar nempel di tepi atas kotak
+    let portraitW = 44;
+    let portraitH = 44;
+    // FTRMAN utuh: tidak di-crop, rasio asli 1:1 dipertahankan (44x44).
+    portrait.setDisplaySize(portraitW, portraitH);
+    portrait.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+
+    // Nama kecil persis di samping kanan gambar, tanpa kotak dan tanpa latar.
+    const name = this.add
+      .text(
+        portraitX + portraitW + 4,
+        boxY,
+        line.speaker,
+        {
+        fontFamily: "Arial, Helvetica, sans-serif",
+        fontSize: "8px",
+        fontStyle: "bold",
+        color: "#ffffff",
+                shadow: { offsetX: 1, offsetY: 1, color: "#000000", blur: 1, fill: true },
+      })
+      .setOrigin(0, 1)
+      .setResolution(3);
+    name.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+
+    // Isi dialog di dalam kotak, mulai dari tepi kiri kotak.
+    const body = this.add
+      .text(boxX + 8, boxY + 10, line.text, {
+        fontFamily: "Arial, Helvetica, sans-serif",
+        fontSize: "9px",
+        color: "#ffffff",
+        wordWrap: { width: boxW - 16 },
+      })
+      .setResolution(3);
+    body.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+
+    // Penanda lanjut di ujung kanan bawah kotak: panah ke bawah saja.
+    const hint = this.add
+      .text(boxX + boxW - 8, boxY + boxH - 6, "\u25bc", {
+        fontFamily: "Arial, Helvetica, sans-serif",
+        fontSize: "10px",
+        color: "#ffffff",
+      })
+      .setOrigin(1, 1)
+      .setResolution(3);
+    hint.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+    this.tweens.add({
+      targets: hint,
+      alpha: 0.35,
+      duration: 420,
+      yoyo: true,
+      repeat: -1,
+    });
+
+    // Area klik tak terlihat menutup seluruh panel (tutup kalau diklik),
+    // plus zone layar penuh biar klik di mana saja juga nutup.
+    const panelHit = this.add
+      .zone(boxX + boxW / 2, boxY + boxH / 2, boxW, boxH)
+      .setInteractive({ useHandCursor: true });
+    const screenHit = this.add
+      .zone(view.centerX, view.centerY, view.width, view.height)
+      .setInteractive();
+
+    this.dialog = this.add.container(0, 0, [
+      panel,
+      portrait,
+      name,
+      body,
+      hint,
+      panelHit,
+      screenHit,
+    ]);
+    this.dialog.setDepth(20);
+    this.dialogOpenedAt = this.time.now;
+
+    // Klik di mana saja buat lanjut ke baris berikutnya / tutup.
+    const onPointer = () => this.advanceDialog();
+    panelHit.on("pointerdown", onPointer);
+    screenHit.on("pointerdown", onPointer);
+
+    // Tutup kalau key apa saja ditekan (setelah jeda sebentar biar klik
+    // tutup popup TV atau tombol E yang sama nggak langsung nembus nutup,
+    // dan E yang membuka popup tidak ikut menutup). Tombol gerak A/D dan
+    // panah kiri/kanan sengaja TIDAK menutup dan TIDAK menggerakkan karakter
+    // selama dialog terbuka (update juga berhenti total saat dialog ada).
+    const onKey = (event?: KeyboardEvent) => {
+      if (event?.repeat) return; // tombol ditahan (auto-repeat) tidak menutup
+      const code = event?.code ?? "";
+      const key = (event?.key ?? "").toLowerCase();
+      if (
+        code === "KeyA" ||
+        code === "KeyD" ||
+        code === "ArrowLeft" ||
+        code === "ArrowRight" ||
+        key === "a" ||
+        key === "d" ||
+        key === "arrowleft" ||
+        key === "arrowright"
+      ) {
+        return;
+      }
+      if (this.time.now - this.dialogOpenedAt > 250) this.advanceDialog();
+    };
+    this.input.keyboard!.on("keydown", onKey);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.input.keyboard?.off("keydown", onKey);
+    });
+    // Simpan handler-nya supaya bisa dilepas saat dialog ditutup manual.
+    this.dialog.setData("onKey", onKey);
+  }
+
+  // Tutup kotak dialog (kalau lagi terbuka).
+  private closeDialog(clearQueue = true): void {
+    if (!this.dialog) return;
+    if (clearQueue) {
+      this.dialogLines = [];
+      this.dialogIndex = 0;
+    }
+    const onKey = this.dialog.getData("onKey") as
+      | ((...args: never[]) => void)
+      | undefined;
+    if (onKey) this.input.keyboard?.off("keydown", onKey);
+    this.dialog.destroy();
+    this.dialog = undefined;
+  }
+
+  // Keluar lewat pintu: fade sebentar lalu pindah ke scene luar "House".
+  private goToHouse(): void {
+    if (this.leaving) return;
+    this.leaving = true;
+    // Begitu keluar rumah, TV di kamar nyala saat pemain balik lagi.
+    hasBeenOutside = true;
+    this.cameras.main.fadeOut(220, 0, 0, 0);
+    this.cameras.main.once(
+      Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE,
+      () => this.scene.start("House", { spawnX: 464 })
+    );
   }
 }
 
@@ -765,5 +1198,5 @@ export const createFtrmanRoomGame = (parent: HTMLElement): Phaser.Game =>
       mode: Phaser.Scale.FIT,
       autoCenter: Phaser.Scale.CENTER_BOTH,
     },
-    scene: [FtrmanRoomScene],
+    scene: [FtrmanRoomScene, new OutdoorScene(HOUSE_PLACE), new OutdoorScene(SAWAH_PLACE)],
   });

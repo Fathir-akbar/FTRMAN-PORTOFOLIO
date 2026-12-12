@@ -10,12 +10,14 @@ import {
 import { createPortal } from "react-dom";
 import Image from "next/image";
 import Reveal from "./Reveal";
+import { tt, useLang } from "../lang";
 
 type Project = {
   name: string;
   image: string;
   link: string;
-  description: string;
+  descriptionId: string;
+  descriptionEn: string;
 };
 
 const PROJECTS: Project[] = [
@@ -23,42 +25,53 @@ const PROJECTS: Project[] = [
     name: "Space",
     image: "/images/space.png",
     link: "https://fathir-tugas-frontend-8.netlify.app/",
-    description:
+    descriptionId:
       "Landing page bertema luar angkasa dengan desain modern, animasi halus, dan tampilan responsif di semua perangkat.",
+    descriptionEn:
+      "A space-themed landing page with a modern design, smooth animations, and a responsive layout on all devices.",
   },
   {
     name: "Tic Tac Toe",
     image: "/images/tiktak.png",
     link: "https://tic-tac-toe-fathir-tugas.netlify.app/",
-    description:
+    descriptionId:
       "Game klasik Tic Tac Toe untuk dua pemain dengan tampilan bersih, interaktif, dan mudah dimainkan.",
+    descriptionEn:
+      "The classic Tic Tac Toe game for two players with a clean, interactive, and easy-to-play design.",
   },
   {
     name: "Bakery",
     image: "/images/bakery.png",
     link: "https://tugas-frontend-11-12.netlify.app/",
-    description:
+    descriptionId:
       "Website toko roti dengan nuansa hangat, galeri produk menarik, dan tata letak yang menggugah selera.",
+    descriptionEn:
+      "A bakery website with a warm feel, an attractive product gallery, and an appetizing layout.",
   },
   {
     name: "Kucing",
     image: "/images/kucing.png",
     link: "https://fathir-akbar-tugas-11-b.netlify.app/",
-    description:
+    descriptionId:
       "Website tentang kucing berisi informasi menarik dan galeri foto, dibangun dengan layout yang rapi dan responsive.",
+    descriptionEn:
+      "A cat website with interesting information and a photo gallery, built with a neat and responsive layout.",
   },
   {
     name: "Orins",
     image: "/images/orins.png",
     link: "https://orins-company-profile.vercel.app/",
-    description:
+    descriptionId:
       "Company profile Orins dengan desain profesional, elegan, dan responsif di semua perangkat.",
+    descriptionEn:
+      "The Orins company profile with a professional, elegant design that is responsive on all devices.",
   },
 ];
 
 type ProjectsProps = { darkMode: boolean };
 
 export default function Projects({ darkMode }: ProjectsProps) {
+  const lang = useLang();
   const wrapperRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
 
@@ -311,10 +324,10 @@ export default function Projects({ darkMode }: ProjectsProps) {
       <Reveal>
         <div className="mx-auto max-w-6xl">
           <h2 className={`mb-2 text-center text-3xl font-bold ${darkMode ? "text-white" : "text-black"}`}>
-            My Project
+            {tt(lang, "Projek Saya", "My Projects")}
           </h2>
           <p className={`mb-10 text-center ${darkMode ? "text-white/60" : "text-black/60"}`}>
-            Click to detail
+            {tt(lang, "Klik untuk detail", "Click for details")}
           </p>
           <div
             ref={wrapperRef}
@@ -340,7 +353,7 @@ export default function Projects({ darkMode }: ProjectsProps) {
                   key={`${project.name}-${index}`}
                   href={project.link}
                   data-project={index % PROJECTS.length}
-                  aria-label={`Lihat detail ${project.name}`}
+                  aria-label={`${tt(lang, "Lihat detail", "View details for")} ${project.name}`}
                   className={`group relative block h-52 w-72 shrink-0 overflow-hidden rounded-xl border sm:h-64 sm:w-96 ${darkMode ? "border-white/10" : "border-black/10"}`}
                 >
                   <Image
@@ -356,7 +369,7 @@ export default function Projects({ darkMode }: ProjectsProps) {
                   </span>
                   <div className="absolute inset-0 flex items-center justify-center bg-black/55 opacity-0 transition-opacity duration-300 group-hover:opacity-100">
                     <span className="flex items-center gap-2 rounded-full border border-accent bg-accent/15 px-5 py-2 text-sm font-semibold text-accent-light backdrop-blur-sm">
-                      Detail <span>↗</span>
+                      {tt(lang, "Detail", "Details")} <span>↗</span>
                     </span>
                   </div>
                 </a>
@@ -376,7 +389,7 @@ export default function Projects({ darkMode }: ProjectsProps) {
           >
             <button
               type="button"
-              aria-label="Tutup detail"
+              aria-label={tt(lang, "Tutup detail", "Close details")}
               onClick={handleClose}
               className={`expand-backdrop absolute inset-0 z-0 cursor-default bg-black/80 ${
                 closing ? "opacity-0" : "opacity-100"
@@ -390,7 +403,7 @@ export default function Projects({ darkMode }: ProjectsProps) {
               <div className="absolute inset-0">
                 <Image
                   src={selected.image}
-                  alt={`Tampilan ${selected.name}`}
+                  alt={`${tt(lang, "Tampilan", "Screenshot of")} ${selected.name}`}
                   fill
                   sizes="100vw"
                   className="object-cover object-top"
@@ -406,7 +419,7 @@ export default function Projects({ darkMode }: ProjectsProps) {
                 <button
                   type="button"
                   onClick={handleClose}
-                  aria-label="Tutup"
+                  aria-label={tt(lang, "Tutup", "Close")}
                   className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full border border-white/25 bg-black/30 text-lg text-white/85 backdrop-blur-sm transition-colors hover:bg-white/15 sm:right-6 sm:top-6"
                 >
                   ✕
@@ -415,7 +428,7 @@ export default function Projects({ darkMode }: ProjectsProps) {
                   {selected.name}
                 </h3>
                 <p className="mt-3 max-w-xl text-sm leading-relaxed text-white/75 sm:text-base">
-                  {selected.description}
+                  {lang === "en" ? selected.descriptionEn : selected.descriptionId}
                 </p>
                 <a
                   href={selected.link}
@@ -423,7 +436,7 @@ export default function Projects({ darkMode }: ProjectsProps) {
                   rel="noopener noreferrer"
                   className="mt-6 inline-flex w-fit items-center gap-2 rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-black transition-colors hover:bg-accent-light"
                 >
-                  Kunjungi website <span>↗</span>
+                  {tt(lang, "Kunjungi website", "Visit website")} <span>↗</span>
                 </a>
               </div>
             </div>

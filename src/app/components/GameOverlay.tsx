@@ -2,10 +2,17 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Image from "next/image";
+import {
+  DEFAULT_GALLERY_ITEMS,
+  loadUploadedProjects,
+  type GalleryProject,
+} from "../gallery-store";
+import { tt, useLang, type Lang } from "../lang";
 
 // Overlay fullscreen buat mini game Phaser. Phaser di-dynamic import
 // begitu overlay dibuka pertama kali — gak nambah bundle halaman utama.
-// ESC membuka menu pause; pintu rumah di scene hanya dekorasi dummy.
+// ESC membuka menu pause; pintu rumah di scene luar bisa dipakai masuk lagi.
+// Menu bis di scene luar juga memakai ESC (waktu terbuka, pause tidak jalan).
 // Interaksi: komputer di meja + E -> desktop ala Windows 11, dengan folder
 // berisi Galeri Web & Skills serta Chrome; bingkai foto + E -> popup profil.
 
@@ -18,8 +25,9 @@ type GameHandle = {
     ) => { scene: { pause: () => void; resume: () => void } } | null;
   };
   events: {
-    on: (event: string, cb: () => void) => void;
-    off: (event: string, cb: () => void) => void;
+    on: (event: string, cb: (...args: never[]) => void) => void;
+    off: (event: string, cb: (...args: never[]) => void) => void;
+    emit: (event: string, ...args: never[]) => void;
   };
 };
 
@@ -44,58 +52,22 @@ const SKILL_ITEMS: { name: string; level: number }[] = [
   { name: "React", level: 20 },
 ];
 
-// Isi aplikasi Galeri Web: screenshot web portofolio yang sudah jadi.
-const GALLERY_ITEMS: {
-  name: string;
-  tag: string;
-  image: string;
-  link: string;
-}[] = [
-  {
-    name: "Space",
-    tag: "Landing page bertema angkasa",
-    image: "/images/space.png",
-    link: "https://fathir-tugas-frontend-8.netlify.app/",
-  },
-  {
-    name: "Tic Tac Toe",
-    tag: "Game klasik di browser",
-    image: "/images/tiktak.png",
-    link: "https://tic-tac-toe-fathir-tugas.netlify.app/",
-  },
-  {
-    name: "Bakery",
-    tag: "Website toko roti",
-    image: "/images/bakery.png",
-    link: "https://tugas-frontend-11-12.netlify.app/",
-  },
-  {
-    name: "Kucing",
-    tag: "Galeri kucing",
-    image: "/images/kucing.png",
-    link: "https://fathir-akbar-tugas-11-b.netlify.app/",
-  },
-  {
-    name: "Orins",
-    tag: "Company profile",
-    image: "/images/orins.png",
-    link: "https://orins-company-profile.vercel.app/",
-  },
-];
+// Isi aplikasi Galeri Web: projek bawaan + projek hasil upload dari
+// halaman /upload-galeri (disimpan di browser ini, lihat gallery-store).
 
 type GameOverlayProps = { onClose: () => void };
 
 type ChromeAddressResult = { url: string } | { error: string };
 
-function resolveChromeAddress(address: string): ChromeAddressResult {
+function resolveChromeAddress(address: string, lang: Lang): ChromeAddressResult {
   const value = address.trim();
   if (!value) {
-    return { error: "Masukkan alamat web atau kata pencarian." };
+    return { error: tt(lang, "Masukkan alamat web atau kata pencarian.", "Enter a web address or search terms.") };
   }
 
   const hasHttpScheme = /^https?:\/\//i.test(value);
   if (/^[a-z][a-z\d+.-]*:/i.test(value) && !hasHttpScheme) {
-    return { error: "Browser ini hanya mendukung alamat HTTP dan HTTPS." };
+    return { error: tt(lang, "Browser ini hanya mendukung alamat HTTP dan HTTPS.", "This browser only supports HTTP and HTTPS addresses.") };
   }
 
   const looksLikeWebAddress =
@@ -112,21 +84,27 @@ function resolveChromeAddress(address: string): ChromeAddressResult {
   try {
     const url = new URL(destination);
     if (url.protocol !== "http:" && url.protocol !== "https:") {
-      return { error: "Browser ini hanya mendukung alamat HTTP dan HTTPS." };
+      return { error: tt(lang, "Browser ini hanya mendukung alamat HTTP dan HTTPS.", "This browser only supports HTTP and HTTPS addresses.") };
     }
     return { url: url.href };
   } catch {
-    return { error: "Alamat web tidak valid." };
+    return { error: tt(lang, "Alamat web tidak valid.", "Invalid web address.") };
   }
 }
 
 export default function GameOverlay({ onClose }: GameOverlayProps) {
+  const lang = useLang();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const gameRef = useRef<GameHandle | null>(null);
   const [closing, setClosing] = useState(false);
   const [showControlsIntro, setShowControlsIntro] = useState(true);
   const [pauseOpen, setPauseOpen] = useState(false);
+  // Menu bis di scene luar lagi terbuka: ESC dipakai buat menutup menu itu,
+  // bukan buat membuka pause.
+  const [busMenuOpen, setBusMenuOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+  // Popup TV (hanya bisa dibuka setelah TV di kamar menyala)
+  const [tvOpen, setTvOpen] = useState(false);
   const [computerOpen, setComputerOpen] = useState(false);
   const [explorerOpen, setExplorerOpen] = useState(false);
   const [chromeOpen, setChromeOpen] = useState(false);
@@ -140,13 +118,27 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
   const [chromeHistoryIndex, setChromeHistoryIndex] = useState(-1);
   const [chromeReloadToken, setChromeReloadToken] = useState(0);
   // Pratinjau screenshot web (jendela ala Snipping Tool)
-  const [preview, setPreview] = useState<(typeof GALLERY_ITEMS)[number] | null>(
-    null
-  );
+  const [preview, setPreview] = useState<GalleryProject | null>(null);
   const [clock, setClock] = useState<{ time: string; date: string } | null>(
     null
   );
-  const anyPopupOpen = aboutOpen || computerOpen || pauseOpen;
+  const [galleryItems, setGalleryItems] = useState<GalleryProject[]>(
+    DEFAULT_GALLERY_ITEMS,
+  );
+  // Baca projek hasil upload tiap Galeri Web dibuka (halaman upload bisa
+  // saja dipakai di tab lain sebelum game dibuka lagi).
+  useEffect(() => {
+    if (openApp === "gallery") {
+      setGalleryItems([...loadUploadedProjects(), ...DEFAULT_GALLERY_ITEMS]);
+    }
+  }, [openApp]);
+  const anyPopupOpen = aboutOpen || computerOpen || tvOpen || pauseOpen;
+
+  // Tutup popup TV: scene dikasih tahu supaya sub di bawah karakter muncul.
+  const closeTv = useCallback(() => {
+    setTvOpen(false);
+    gameRef.current?.events.emit("ftrman:tv-closed");
+  }, []);
 
   const close = useCallback(() => {
     setClosing(true);
@@ -174,8 +166,12 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
+        // Scene menangani ESC sendiri saat menu bis terbuka.
+        if (busMenuOpen) return;
         if (aboutOpen) {
           setAboutOpen(false);
+        } else if (tvOpen) {
+          closeTv();
         } else if (chromeOpen) {
           setChromeOpen(false);
         } else if (explorerOpen) {
@@ -209,11 +205,15 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
       ) {
         setComputerOpen(false);
       }
+      if (tvOpen && !isEditingText && (e.key === "e" || e.key === "E")) {
+        closeTv();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [
     aboutOpen,
+    busMenuOpen,
     chromeOpen,
     computerOpen,
     explorerOpen,
@@ -221,6 +221,8 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
     pauseOpen,
     startOpen,
     preview,
+    tvOpen,
+    closeTv,
   ]);
 
   // Buka aplikasi desktop (pratinjau yang lagi kebuka ikut ditutup)
@@ -250,7 +252,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
 
   const submitChromeAddress = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const result = resolveChromeAddress(chromeAddress);
+    const result = resolveChromeAddress(chromeAddress, lang);
     if ("error" in result) {
       setChromeError(result.error);
       return;
@@ -312,7 +314,9 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
       const game = createFtrmanRoomGame(hostRef.current) as GameHandle;
       gameRef.current = game;
       // Scene minta popup dibuka saat player berinteraksi dengan objek.
+      game.events.on("ftrman:bus-menu", (open: boolean) => setBusMenuOpen(open));
       game.events.on("ftrman:open-about", () => setAboutOpen(true));
+      game.events.on("ftrman:open-tv", () => setTvOpen(true));
       game.events.on("ftrman:open-computer", () => {
         // Desktop balik ke kondisi awal: 2 ikon app, panel Start ketutup
         setOpenApp(null);
@@ -387,7 +391,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
           className="game-popup"
           role="dialog"
           aria-modal="true"
-          aria-label="Profil Fathir Akbar"
+          aria-label={tt(lang, "Profil Fathir Akbar", "Fathir Akbar's profile")}
           onClick={() => setAboutOpen(false)} // klik backdrop = tutup
         >
           <div
@@ -398,7 +402,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
               type="button"
               className="game-popup-close"
               onClick={() => setAboutOpen(false)}
-              aria-label="Tutup profil"
+              aria-label={tt(lang, "Tutup profil", "Close profile")}
             >
               ✕
             </button>
@@ -412,11 +416,9 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
               />
             </div>
             <h3 className="game-popup-name">Fathir Akbar</h3>
-            <p className="game-popup-role">PELAJAR · WEB DEV · DESAIN</p>
+            <p className="game-popup-role">{tt(lang, "PELAJAR · WEB DEV · DESAIN", "STUDENT · WEB DEV · DESIGN")}</p>
             <p className="game-popup-bio">
-              Hallo! Aku Fathir Akbar, seorang pelajar yang suka belajar dunia
-              IT, terutama website, pemrograman, dan desain. Aku juga senang
-              membantu orang lain dengan skill yang aku punya.
+              {tt(lang, "Hallo! Aku Fathir Akbar, seorang pelajar yang suka belajar dunia IT, terutama website, pemrograman, dan desain. Aku juga senang membantu orang lain dengan skill yang aku punya.", "Hello! I'm Fathir Akbar, a student who loves learning about IT, especially websites, programming, and design. I also enjoy helping others with the skills I have.")}
             </p>
             <div className="game-popup-socials">
               {ABOUT_SOCIALS.map((social) => (
@@ -438,7 +440,38 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
                 </a>
               ))}
             </div>
-            <p className="game-popup-key">[E] tutup · klik luar juga bisa</p>
+            <p className="game-popup-key">{tt(lang, "[E] tutup · klik luar juga bisa", "[E] close · click outside also works")}</p>
+          </div>
+        </div>
+      )}
+
+      {/* ===== TV tembok: fokus ke layar berita (aktif setelah balik dari luar) ===== */}
+      {tvOpen && (
+        <div
+          className="game-popup"
+          role="dialog"
+          aria-modal="true"
+          aria-label={tt(lang, "TV ruangan", "Room TV")}
+          onClick={closeTv} // klik luar TV = matikan
+        >
+          <div className="game-tv-set" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className="game-popup-close game-tv-close"
+              onClick={closeTv}
+              aria-label={tt(lang, "Matikan TV", "Turn off TV")}
+            >
+              ✕
+            </button>
+            <Image
+              src="/images/berita-meteor.png"
+              alt={tt(lang, "Siaran berita hujan meteor", "Meteor shower news broadcast")}
+              width={1672}
+              height={941}
+              className="h-full w-full object-contain"
+              priority
+            />
+            <p className="game-popup-key game-tv-key">{tt(lang, "[E] matikan TV", "[E] turn off TV")}</p>
           </div>
         </div>
       )}
@@ -500,7 +533,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
                           setOpenApp(null);
                           setStartOpen(false);
                         }}
-                        aria-label="Tutup jendela"
+                        aria-label={tt(lang, "Tutup jendela", "Close window")}
                       >
                         ✕
                       </button>
@@ -509,11 +542,11 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
                   <div className="win-app-body">
                     <p className="win-app-head">Galeri Web</p>
                     <p className="win-app-sub">
-                      Klik gambarnya buat lihat pratinjau, lalu tekan Buka web.
+                      {tt(lang, "Klik gambarnya buat lihat pratinjau, lalu tekan Buka web.", "Click an image to preview it, then press Open web.")}
                     </p>
                     <ul className="win-gallery">
-                      {GALLERY_ITEMS.map((item) => (
-                        <li key={item.name}>
+                      {galleryItems.map((item) => (
+                        <li key={`${item.name}-${item.image}`}>
                           <button
                             type="button"
                             className="win-gallery-card"
@@ -522,16 +555,16 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
                             <span className="win-gallery-shot">
                               <Image
                                 src={item.image}
-                                alt={`Cuplikan web ${item.name}`}
+                                alt={`${tt(lang, "Cuplikan web", "Web screenshot")} ${item.name}`}
                                 width={1918}
                                 height={948}
-                                sizes="(max-width: 720px) 70vw, 220px"
+                                sizes="(max-width: 720px) 70vw, 180px"
                                 className="win-gallery-img"
                               />
                             </span>
                             <span className="win-gallery-meta">
                               <span className="win-gallery-name">{item.name}</span>
-                              <span className="win-gallery-tag">{item.tag}</span>
+                              <span className="win-gallery-tag">{lang === "en" && item.tagEn ? item.tagEn : item.tag}</span>
                             </span>
                           </button>
                         </li>
@@ -556,7 +589,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
                           setOpenApp(null);
                           setStartOpen(false);
                         }}
-                        aria-label="Tutup jendela"
+                        aria-label={tt(lang, "Tutup jendela", "Close window")}
                       >
                         ✕
                       </button>
@@ -565,7 +598,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
                   <div className="win-app-body">
                     <p className="win-app-head">Skills</p>
                     <p className="win-app-sub">
-                      Teknologi yang aku pakai buat bikin web.
+                      {tt(lang, "Teknologi yang aku pakai buat bikin web.", "Technologies I use to build websites.")}
                     </p>
                     <ul className="win-skill-list">
                       {SKILL_ITEMS.map((skill, index) => (
@@ -603,7 +636,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
                       <button
                         type="button"
                         onClick={() => setExplorerOpen(false)}
-                        aria-label="Tutup folder"
+                        aria-label={tt(lang, "Tutup folder", "Close folder")}
                       >
                         ✕
                       </button>
@@ -646,13 +679,13 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
                       <IconChrome />
                     </span>
                     <span className="win-titlebar-title">
-                      {chromeUrl ? new URL(chromeUrl).hostname : "Tab Baru"} — Google Chrome
+                      {chromeUrl ? new URL(chromeUrl).hostname : tt(lang, "Tab Baru", "New Tab")} — Google Chrome
                     </span>
                     <div className="win-titlebar-controls">
                       <button
                         type="button"
                         onClick={() => setChromeOpen(false)}
-                        aria-label="Tutup Chrome"
+                        aria-label={tt(lang, "Tutup Chrome", "Close Chrome")}
                       >
                         ✕
                       </button>
@@ -664,7 +697,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
                       className="win-chrome-control"
                       onClick={() => moveChromeHistory(-1)}
                       disabled={chromeHistoryIndex <= 0}
-                      aria-label="Kembali"
+                      aria-label={tt(lang, "Kembali", "Back")}
                     >
                       ←
                     </button>
@@ -673,7 +706,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
                       className="win-chrome-control"
                       onClick={() => moveChromeHistory(1)}
                       disabled={chromeHistoryIndex >= chromeHistory.length - 1}
-                      aria-label="Maju"
+                      aria-label={tt(lang, "Maju", "Forward")}
                     >
                       →
                     </button>
@@ -681,7 +714,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
                       type="button"
                       className="win-chrome-control"
                       onClick={() => setChromeReloadToken((token) => token + 1)}
-                      aria-label="Muat ulang"
+                      aria-label={tt(lang, "Muat ulang", "Reload")}
                     >
                       ↻
                     </button>
@@ -694,10 +727,10 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
                         type="text"
                         value={chromeAddress}
                         onChange={(event) => setChromeAddress(event.target.value)}
-                        placeholder="Telusuri Google atau ketik URL"
-                        aria-label="Telusuri Google atau ketik URL"
+                        placeholder={tt(lang, "Telusuri Google atau ketik URL", "Search Google or type a URL")}
+                        aria-label={tt(lang, "Telusuri Google atau ketik URL", "Search Google or type a URL")}
                       />
-                      <button type="submit" aria-label="Buka alamat">
+                      <button type="submit" aria-label={tt(lang, "Buka alamat", "Open address")}>
                         ↵
                       </button>
                     </form>
@@ -707,8 +740,8 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
                         href={chromeUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        aria-label="Buka halaman di tab baru"
-                        title="Buka halaman di tab baru"
+                        aria-label={tt(lang, "Buka halaman di tab baru", "Open page in a new tab")}
+                        title={tt(lang, "Buka halaman di tab baru", "Open page in a new tab")}
                       >
                         <IconExternal />
                       </a>
@@ -724,7 +757,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
                       <iframe
                         key={`${chromeUrl}-${chromeReloadToken}`}
                         src={chromeUrl}
-                        title={`Halaman ${chromeUrl}`}
+                        title={`${tt(lang, "Halaman", "Page")} ${chromeUrl}`}
                         sandbox="allow-forms allow-scripts allow-popups allow-popups-to-escape-sandbox"
                         referrerPolicy="no-referrer"
                       />
@@ -734,10 +767,9 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
                           <IconChrome />
                         </span>
                         <h2>Google Chrome</h2>
-                        <p>Telusuri web atau masukkan alamat di kolom atas.</p>
+                        <p>{tt(lang, "Telusuri web atau masukkan alamat di kolom atas.", "Search the web or enter an address above.")}</p>
                         <small>
-                          Beberapa situs membatasi tampilan di dalam browser. Gunakan
-                          tombol buka tab baru jika halaman tidak muncul.
+                          {tt(lang, "Beberapa situs membatasi tampilan di dalam browser. Gunakan tombol buka tab baru jika halaman tidak muncul.", "Some sites limit display inside this browser. Use the open-in-new-tab button if the page does not appear.")}
                         </small>
                       </div>
                     )}
@@ -756,13 +788,13 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
                       <IconGallery />
                     </span>
                     <span className="win-titlebar-title">
-                      {preview.name} — {preview.tag}
+                      {preview.name} — {lang === "en" && preview.tagEn ? preview.tagEn : preview.tag}
                     </span>
                     <div className="win-titlebar-controls">
                       <button
                         type="button"
                         onClick={() => setPreview(null)}
-                        aria-label="Tutup pratinjau"
+                        aria-label={tt(lang, "Tutup pratinjau", "Close preview")}
                       >
                         ✕
                       </button>
@@ -791,11 +823,15 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
                     <span className="win-preview-gap" />
                     <a
                       className="win-preview-open"
-                      href={preview.link}
+                      href={preview.link || undefined}
                       target="_blank"
                       rel="noopener noreferrer"
+                      aria-disabled={!preview.link}
+                      onClick={(e) => {
+                        if (!preview.link) e.preventDefault();
+                      }}
                     >
-                      Buka web
+                      {tt(lang, "Buka web", "Open web")}
                       <IconExternal />
                     </a>
                   </div>
@@ -803,7 +839,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
                   <div className="win-preview-body">
                     <Image
                       src={preview.image}
-                      alt={`Pratinjau web ${preview.name}`}
+                      alt={`${tt(lang, "Pratinjau web", "Web preview")} ${preview.name}`}
                       width={1918}
                       height={948}
                       sizes="(max-width: 720px) 92vw, 820px"
@@ -863,7 +899,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
                       Skills
                     </button>
                   </div>
-                  <p className="win-start-note">2 aplikasi terpasang</p>
+                  <p className="win-start-note">                      {tt(lang, "2 aplikasi terpasang", "2 apps installed")}</p>
                 </div>
               )}
 
@@ -896,8 +932,8 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
                     type="button"
                     className={`win-tb-btn ${explorerOpen ? "is-open" : ""}`}
                     onClick={toggleExplorer}
-                    title="Folder"
-                    aria-label="Buka Folder"
+                    title={tt(lang, "Buka Folder", "Open Folder")}
+                    aria-label={tt(lang, "Buka Folder", "Open Folder")}
                   >
                     <span className="win-tb-tile win-tile-explorer">
                       <IconExplorer />
@@ -908,7 +944,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
                     className={`win-tb-btn ${openApp === "skills" ? "is-open" : ""}`}
                     onClick={() => openApplication("skills")}
                     title="Skills"
-                    aria-label="Buka aplikasi Skills"
+                    aria-label={tt(lang, "Buka aplikasi Skills", "Open Skills app")}
                   >
                     <span className="win-tb-tile win-tile-skills">
                       <IconSkills />
@@ -919,7 +955,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
                     className={`win-tb-btn ${openApp === "gallery" ? "is-open" : ""}`}
                     onClick={() => openApplication("gallery")}
                     title="Galeri Web"
-                    aria-label="Buka aplikasi Galeri Web"
+                    aria-label={tt(lang, "Buka aplikasi Galeri Web", "Open Galeri Web app")}
                   >
                     <span className="win-tb-tile win-tile-gallery">
                       <IconGallery />
@@ -930,7 +966,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
                     className={`win-tb-btn ${chromeOpen ? "is-open" : ""}`}
                     onClick={toggleChrome}
                     title="Google Chrome"
-                    aria-label="Buka Google Chrome"
+                    aria-label={tt(lang, "Buka Google Chrome", "Open Google Chrome")}
                   >
                     <span className="win-tb-tile win-tile-chrome">
                       <IconChrome />
@@ -967,7 +1003,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
               </div>
             </div>
             <p className="game-monitor-hint">
-              [E] / ESC matikan komputer · klik di luar monitor juga bisa
+              {tt(lang, "[E] / ESC matikan komputer · klik di luar monitor juga bisa", "[E] / ESC turn off computer · click outside the monitor also works")}
             </p>
           </div>
         </div>
@@ -978,29 +1014,29 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
           className="game-pause-overlay"
           role="dialog"
           aria-modal="true"
-          aria-label="Menu pause"
+          aria-label={tt(lang, "Menu pause", "Pause menu")}
         >
           <section className="game-pause-panel">
             <p className="game-pause-eyebrow">FTRMAN ROOM · 01</p>
             <h2 className="game-pause-title">PAUSE</h2>
-            <p className="game-pause-copy">Permainan sedang dijeda.</p>
+            <p className="game-pause-copy">{tt(lang, "Permainan sedang dijeda.", "The game is paused.")}</p>
             <div className="game-pause-actions">
               <button
                 type="button"
                 className="game-pause-button game-pause-button-primary"
                 onClick={() => setPauseOpen(false)}
               >
-                Lanjut
+                {tt(lang, "Lanjut", "Resume")}
               </button>
               <button
                 type="button"
                 className="game-pause-button"
                 onClick={close}
               >
-                Keluar
+                {tt(lang, "Keluar", "Exit")}
               </button>
             </div>
-            <p className="game-pause-hint">TEKAN ESC UNTUK MELANJUTKAN</p>
+            <p className="game-pause-hint">{tt(lang, "TEKAN ESC UNTUK MELANJUTKAN", "PRESS ESC TO RESUME")}</p>
           </section>
           <div className="game-pause-blur" aria-hidden="true" />
         </div>

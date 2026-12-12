@@ -1,9 +1,13 @@
+"use client";
+
 import Image from "next/image";
 import { useRef } from "react";
 import Particles from "./Particles";
 import Reveal from "./Reveal";
+import { tt, useLang } from "../lang";
 
 export default function Contact() {
+  const lang = useLang();
   const sectionRef = useRef<HTMLElement | null>(null);
 
   return (
@@ -28,11 +32,10 @@ export default function Contact() {
       </div>
       <Reveal>
         <h2 className="mx-auto mb-4 max-w-2xl text-3xl font-bold text-white md:text-4xl">
-          Bangun sesuatu yang luar biasa bersama kami!
+          {tt(lang, "Bangun sesuatu yang luar biasa bersama kami!", "Let's build something amazing together!")}
         </h2>
         <p className="mx-auto mb-8 max-w-xl text-white/70">
-          Kami percaya bahwa setiap proyek adalah peluang untuk tumbuh bersama.
-          Mari bekerja sama dan wujudkan ide Anda menjadi kenyataan!
+          {tt(lang, "Kami percaya bahwa setiap proyek adalah peluang untuk tumbuh bersama. Mari bekerja sama dan wujudkan ide Anda menjadi kenyataan!", "We believe every project is a chance to grow together. Let's work together and turn your idea into reality!")}
         </p>
         <a
           href="mailto:fathir.akbar123321@gmail.com"
@@ -45,7 +48,7 @@ export default function Contact() {
             height={24}
             className="h-6 w-6 rounded-full object-cover"
           />
-          Email Saya ↗
+          {tt(lang, "Email Saya", "Email Me")} ↗
         </a>
       </Reveal>
     </section>

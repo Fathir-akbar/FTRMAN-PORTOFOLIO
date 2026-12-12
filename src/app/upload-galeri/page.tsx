@@ -1,0 +1,264 @@
+"use client";
+
+import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import Link from "next/link";
+import {
+  deleteUploadedProject,
+  loadUploadedProjects,
+  saveUploadedProject,
+  updateUploadedProject,
+  type GalleryProject,
+} from "../gallery-store";
+import { tt, useLang } from "../lang";
+
+const MAX_PHOTO_BYTES = 1_500_000;
+
+export default function UploadGaleriPage() {
+  const lang = useLang();
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [photoUrl, setPhotoUrl] = useState("");
+  const [photoName, setPhotoName] = useState("");
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  const [uploads, setUploads] = useState<GalleryProject[]>([]);
+
+  useEffect(() => {
+    setUploads(loadUploadedProjects());
+  }, []);
+
+  const onPhotoChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    setSaved(false);
+    setError("");
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setError(tt(lang, "File foto harus berupa gambar.", "The photo file must be an image."));
+      return;
+    }
+    if (file.size > MAX_PHOTO_BYTES) {
+      setError(tt(lang, "Foto terlalu besar. Pakai foto di bawah 1,5 MB.", "Photo is too large. Use a photo under 1.5 MB."));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setPhotoUrl(String(reader.result ?? ""));
+      setPhotoName(file.name);
+    };
+    reader.onerror = () => setError(tt(lang, "Foto gagal dibaca. Coba lagi.", "Failed to read the photo. Try again."));
+    reader.readAsDataURL(file);
+  };
+
+  const onDelete = (index: number) => {
+    deleteUploadedProject(index);
+    setUploads(loadUploadedProjects());
+    setSaved(false);
+  };
+
+  const onEdit = (index: number) => {
+    const item = uploads[index];
+    if (!item) return;
+    setEditingIndex(index);
+    setName(item.name);
+    setDescription(item.tag);
+    setPhotoUrl(item.image);
+    setPhotoName("");
+    setError("");
+    setSaved(false);
+    document.getElementById("photo")?.scrollIntoView({ behavior: "smooth" });
+  };
+
+  const onCancelEdit = () => {
+    setEditingIndex(null);
+    setName("");
+    setDescription("");
+    setPhotoUrl("");
+    setPhotoName("");
+    setError("");
+  };
+
+  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setError("");
+    setSaved(false);
+    if (!photoUrl) {
+      setError(tt(lang, "Isi foto dulu.", "Add a photo first."));
+      return;
+    }
+    if (!name.trim()) {
+      setError(tt(lang, "Isi nama projek dulu.", "Enter the project name first."));
+      return;
+    }
+    if (!description.trim()) {
+      setError(tt(lang, "Isi deskripsi singkat dulu.", "Enter a short description first."));
+      return;
+    }
+    try {
+      const project: GalleryProject = {
+        name: name.trim(),
+        tag: description.trim(),
+        image: photoUrl,
+        link: "",
+      };
+      if (editingIndex !== null) {
+        updateUploadedProject(editingIndex, project);
+      } else {
+        saveUploadedProject(project);
+      }
+      setUploads(loadUploadedProjects());
+      setName("");
+      setDescription("");
+      setPhotoUrl("");
+      setPhotoName("");
+      setEditingIndex(null);
+      setSaved(true);
+    } catch {
+      setError(tt(lang, "Gagal menyimpan. Penyimpanan browser mungkin penuh.", "Failed to save. Browser storage may be full."));
+    }
+  };
+
+  return (
+    <main className="min-h-screen bg-[#101014] px-4 py-10 text-[#f4f5ef]">
+      <div className="mx-auto w-full max-w-xl">
+        <Link href="/" className="text-sm text-[#ffa52d] underline">
+          {tt(lang, "← Kembali ke beranda", "← Back to home")}
+        </Link>
+        <h1 className="mt-4 text-3xl font-bold">{tt(lang, "Upload Projek Galeri Web", "Upload a Galeri Web Project")}</h1>
+        <p className="mt-2 text-sm text-[#b9bcb5]">
+          {tt(lang, "Isi foto, nama projek, dan deskripsi singkat. Projek yang disimpan akan muncul di Galeri Web di dalam game, di browser ini.", "Fill in the photo, project name, and short description. Saved projects appear in Galeri Web inside the game, in this browser.")}
+        </p>
+
+        <form
+          onSubmit={onSubmit}
+          className="mt-6 space-y-5 rounded-2xl bg-[#1d1d24] p-5"
+        >
+          <div>
+            <label htmlFor="photo" className="mb-2 block text-sm font-bold">
+              {tt(lang, "Foto", "Photo")}
+            </label>
+            <input
+              id="photo"
+              type="file"
+              accept="image/*"
+              onChange={onPhotoChange}
+              className="block w-full text-sm"
+            />
+            {photoName ? (
+              <p className="mt-1 text-xs text-[#9aa0aa]">{photoName}</p>
+            ) : null}
+            {photoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={photoUrl}
+                alt={tt(lang, "Pratinjau foto projek", "Project photo preview")}
+                className="mt-3 max-h-52 w-full rounded-lg object-contain"
+              />
+            ) : null}
+          </div>
+
+          <div>
+            <label htmlFor="project-name" className="mb-2 block text-sm font-bold">
+              {tt(lang, "Nama projek", "Project name")}
+            </label>
+            <input
+              id="project-name"
+              type="text"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder={tt(lang, "Contoh: Website toko kopi", "Example: Coffee shop website")}
+              className="w-full rounded-lg border border-[#3a3d44] bg-[#141318] px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="project-description"
+              className="mb-2 block text-sm font-bold"
+            >
+              {tt(lang, "Deskripsi singkat", "Short description")}
+            </label>
+            <textarea
+              id="project-description"
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              placeholder={tt(lang, "Satu-dua kalimat tentang projek ini", "One or two sentences about this project")}
+              rows={3}
+              className="w-full rounded-lg border border-[#3a3d44] bg-[#141318] px-3 py-2 text-sm"
+            />
+          </div>
+
+          {error ? (
+            <p role="alert" className="text-sm text-[#ffb4ab]">
+              {error}
+            </p>
+          ) : null}
+          {saved ? (
+            <p role="status" className="text-sm text-[#7bd88f]">
+              {tt(lang, "Tersimpan. Buka game, masuk ke komputer, lalu buka Galeri Web.", "Saved. Open the game, go to the computer, then open Galeri Web.")}
+            </p>
+          ) : null}
+
+          <button
+            type="submit"
+            className="w-full rounded-lg bg-[#ffa52d] px-4 py-3 text-sm font-bold text-[#141318]"
+          >
+            {editingIndex !== null ? tt(lang, "Simpan Perubahan", "Save Changes") : tt(lang, "Simpan ke Galeri Web", "Save to Galeri Web")}
+          </button>
+          {editingIndex !== null ? (
+            <button
+              type="button"
+              onClick={onCancelEdit}
+              className="w-full rounded-lg border border-[#3a3d44] bg-[#141318] px-4 py-3 text-sm font-bold text-[#f4f5ef]"
+            >
+              {tt(lang, "Batal Edit", "Cancel Edit")}
+            </button>
+          ) : null}
+        </form>
+
+        {uploads.length > 0 ? (
+          <section className="mt-8">
+            <h2 className="text-lg font-bold">{tt(lang, "Projek yang sudah diupload", "Uploaded projects")}</h2>
+            <ul className="mt-3 space-y-3">
+              {uploads.map((item, index) => (
+                <li
+                  key={`${item.name}-${index}`}
+                  className="flex items-center gap-3 rounded-xl bg-[#1d1d24] p-3"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={item.image}
+                    alt={item.name}
+                    className="h-14 w-24 shrink-0 rounded object-cover"
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-bold">{item.name}</span>
+                    <span className="block text-xs text-[#9aa0aa]">
+                      {item.tag}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onEdit(index)}
+                    aria-label={`${tt(lang, "Edit projek", "Edit project")} ${item.name}`}
+                    className="shrink-0 rounded-lg bg-[#ffa52d] px-3 py-2 text-xs font-bold text-[#141318]"
+                  >
+                    {tt(lang, "Edit", "Edit")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDelete(index)}
+                    aria-label={`${tt(lang, "Hapus projek", "Delete project")} ${item.name}`}
+                    className="shrink-0 rounded-lg border border-[#5a2b2b] bg-[#2d1b1b] px-3 py-2 text-xs font-bold text-[#ffb4ab]"
+                  >
+                    {tt(lang, "Hapus", "Delete")}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+      </div>
+    </main>
+  );
+}

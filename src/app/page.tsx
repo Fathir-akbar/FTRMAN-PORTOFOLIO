@@ -10,6 +10,7 @@ import Navbar from "./components/Navbar";
 import Preloader from "./components/Preloader";
 import Reveal from "./components/Reveal";
 import WarpText from "./components/WarpText";
+import { tt, useLang } from "./lang";
 
 const SOCIALS = [
   {
@@ -46,6 +47,7 @@ const getSystemTheme = () =>
 const getServerTheme = () => true; // dark default while prerendering
 
 export default function Home() {
+  const lang = useLang();
   const systemDark = useSyncExternalStore(
     subscribeToSystemTheme,
     getSystemTheme,
@@ -124,7 +126,7 @@ export default function Home() {
               />
             </div>
             <div className="flex flex-col justify-center px-6 py-16 text-center md:py-20 md:pl-10 md:text-left lg:pl-16">
-              <h2 className="mb-6 text-3xl font-bold">Tentang Aku</h2>
+              <h2 className="mb-6 text-3xl font-bold">{tt(lang, "Tentang Aku", "About Me")}</h2>
               <p
                 className={
                   darkMode
@@ -132,9 +134,11 @@ export default function Home() {
                     : "leading-relaxed text-black/65"
                 }
               >
-                Hallo! Aku Fathir Akbar, seorang pelajar yang suka belajar dunia
-                IT, terutama website, pemrograman, dan desain. Aku juga senang
-                membantu orang lain dengan skill yang aku punya.
+                {tt(
+                  lang,
+                  "Hallo! Aku Fathir Akbar, seorang pelajar yang suka belajar dunia IT, terutama website, pemrograman, dan desain. Aku juga senang membantu orang lain dengan skill yang aku punya.",
+                  "Hello! I'm Fathir Akbar, a student who loves learning about IT, especially websites, programming, and design. I also enjoy helping others with the skills I have."
+                )}
               </p>
             </div>
           </div>
