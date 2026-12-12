@@ -284,8 +284,15 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        // Scene menangani ESC sendiri saat menu bis terbuka.
-        if (busMenuOpen) return;
+        // Menu bis terbuka: Esc menutup menu bis lewat scene, lalu pause
+        // dibuka di sini. Scene juga bisa kirim ftrman:open-pause; keduanya
+        // hanya menyetel pauseOpen=true, jadi tidak dobel masalahnya.
+        if (busMenuOpen) {
+          gameRef.current?.events.emit("ftrman:close-bus-menu");
+          setBusMenuOpen(false);
+          setPauseOpen(true);
+          return;
+        }
         if (aboutOpen) {
           setAboutOpen(false);
         } else if (tvOpen) {
@@ -448,6 +455,9 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
       gameRef.current = game;
       // Scene minta popup dibuka saat player berinteraksi dengan objek.
       game.events.on("ftrman:bus-menu", (open: boolean) => setBusMenuOpen(open));
+      // Scene luar minta pause dibuka (Esc di menu bis). Ini satu-satunya
+      // jalur pause dari menu bis selain Esc overlay di bawah.
+      game.events.on("ftrman:open-pause", () => setPauseOpen(true));
       game.events.on("ftrman:open-about", () => openPopup("about"));
       game.events.on("ftrman:open-tv", () => openPopup("tv"));
       game.events.on("ftrman:open-computer", () => openPopup("computer"));

@@ -333,6 +333,13 @@ export default class OutdoorScene extends Phaser.Scene {
       .setOrigin(0.5, 1)
       .setDepth(6);
 
+    // React (tombol Esc di overlay) menyuruh menu bis ditutup, lalu React
+    // membuka pause. Tanpa handler ini menu bis akan tetap terlihat di
+    // belakang pause.
+    this.game.events.on("ftrman:close-bus-menu", () => {
+      if (this.menuOpen) this.closeMenu();
+    });
+
     // --- Input ---
     this.cursors = this.input.keyboard!.createCursorKeys();
     this.keyA = this.input.keyboard!.addKey("A", false);
@@ -762,7 +769,13 @@ export default class OutdoorScene extends Phaser.Scene {
       if (!tappedOption) this.closeMenu();
     }
 
-    if (Phaser.Input.Keyboard.JustDown(this.keyEsc)) this.closeMenu();
+    if (Phaser.Input.Keyboard.JustDown(this.keyEsc)) {
+      // Esc di menu bis: tutup menu, lalu minta React membuka pause.
+      // React juga menangkap Esc yang sama dan membuka pause; keduanya
+      // hanya menyetel flag yang sama.
+      this.closeMenu();
+      this.game.events.emit("ftrman:open-pause");
+    }
   }
 
   private selectMenuOption(): void {
