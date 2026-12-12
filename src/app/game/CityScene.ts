@@ -32,6 +32,11 @@ const BUS_SCALE = 0.84;
 // Titik interact bis di trotoar (di depan pintu bis), sama seperti pola
 // di OutdoorScene: tombol bis tidak ikut bergeser dengan gambar bis.
 const BUS_INTERACT_X = WORLD_W - 60;
+// Y dasar ban bis. Gambar punya ruang hitam cukup besar di bawah ban,
+// jadi bis digeser naik sampai ban benar-benar menempel di aspal.
+const BUS_Y = WORLD_H + 21;
+// Bis selalu paling depan: spawn pemain tidak terlihat menimpa gambar bis.
+const BUS_DEPTH = 9;
 const BUS_INTERACT_RADIUS = 115;
 
 const PLAYER_FRAME_W = 64;
@@ -452,11 +457,11 @@ export default class CityScene extends Phaser.Scene {
     // flipX: gambar bis asli menghadap kanan, dibalik supaya menghadap
     // kiri, seolah pemain baru turun dan bis akan jalan ke kiri keluar kota.
     this.add
-      .image(BUS_X, WORLD_H - 12, "bus-sprite")
+      .image(BUS_X, BUS_Y, "bus-sprite")
       .setOrigin(0.5, 1)
       .setScale(BUS_SCALE)
       .setFlipX(true)
-      .setDepth(4);
+      .setDepth(BUS_DEPTH);
 
     // --- NPC ---
     this.buildNpcs();
