@@ -6,7 +6,7 @@
 // kiri-kanan dengan animasi yang sama (spritesheet hero-*).
 //
 // Mentok ke tepi: muncul tulisan. Kalau tepi itu punya `targetScene`,
-// tekan E untuk pindah halaman.
+// tekan F untuk pindah halaman.
 
 import Phaser from "phaser";
 import { hasSeenMeteorNews } from "./progress";
@@ -42,7 +42,7 @@ export type EdgePrompt = {
   labelEn?: string;
   /** Contoh "▼" = lanjut ke halaman berikutnya. */
   arrow?: string;
-  /** Scene tujuan saat tekan E; kosong = belum ada tujuan. */
+  /** Scene tujuan saat tekan F; kosong = belum ada tujuan. */
   targetScene?: string;
   /** Posisi spawn di scene tujuan (default: startX scene itu). */
   spawnX?: number;
@@ -64,6 +64,8 @@ export type BusOption = {
   labelEn?: string;
   /** Scene tujuan; kosong = dummy (belum ada). */
   targetScene?: string;
+  /** Pilihan batal: menutup menu bis tanpa pindah. */
+  cancel?: boolean;
 };
 
 export type BusStop = {
@@ -184,7 +186,7 @@ export default class OutdoorScene extends Phaser.Scene {
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
   private keyA!: Phaser.Input.Keyboard.Key;
   private keyD!: Phaser.Input.Keyboard.Key;
-  private keyE!: Phaser.Input.Keyboard.Key;
+  private keyF!: Phaser.Input.Keyboard.Key;
   private keyShift!: Phaser.Input.Keyboard.Key;
   private player!: Phaser.GameObjects.Sprite;
   private shadow!: Phaser.GameObjects.Image;
@@ -335,7 +337,7 @@ export default class OutdoorScene extends Phaser.Scene {
     this.cursors = this.input.keyboard!.createCursorKeys();
     this.keyA = this.input.keyboard!.addKey("A", false);
     this.keyD = this.input.keyboard!.addKey("D", false);
-    this.keyE = this.input.keyboard!.addKey("E", false);
+    this.keyF = this.input.keyboard!.addKey("F", false);
     this.keyShift = this.input.keyboard!.addKey(
       Phaser.Input.Keyboard.KeyCodes.SHIFT, false
     );
@@ -344,7 +346,7 @@ export default class OutdoorScene extends Phaser.Scene {
     this.keyEsc = this.input.keyboard!.addKey(
       Phaser.Input.Keyboard.KeyCodes.ESC, false
     );
-    // Lepas semua tahan tombol Phaser: A/D/E/W/S harus bisa masuk ke
+    // Lepas semua tahan tombol Phaser: A/D/F/W/S harus bisa masuk ke
     // kolom alamat Chrome saat Chrome di dalam game sedang fokus.
     this.keyUp = this.cursors.up;
     this.keyDown = this.cursors.down;
@@ -369,7 +371,7 @@ export default class OutdoorScene extends Phaser.Scene {
           ),
           smooth(
             this.add
-              .text(0, 18, "[E]", textStyle(13, 3))
+              .text(0, 18, "[F]", textStyle(13, 3))
               .setOrigin(0.5, 0.5)
               .setColor("#ffd08a")
           ),
@@ -388,7 +390,7 @@ export default class OutdoorScene extends Phaser.Scene {
     cam.fadeIn(320, 0, 0, 0);
   }
 
-  // Tulisan tepi + kepala panah + petunjuk [E].
+  // Tulisan tepi + kepala panah + petunjuk [F].
   private buildPrompt(
     edge: EdgePrompt,
     x: number
@@ -418,7 +420,7 @@ export default class OutdoorScene extends Phaser.Scene {
       items.push(
         smooth(
           this.add
-            .text(0, 34, "[E]", textStyle(13, 3))
+            .text(0, 34, "[F]", textStyle(13, 3))
             .setOrigin(0.5, 0.5)
             .setColor("#ffd08a")
         )
@@ -546,7 +548,7 @@ export default class OutdoorScene extends Phaser.Scene {
     this.doorPrompt?.setVisible(nearDoor);
 
     if (
-      Phaser.Input.Keyboard.JustDown(this.keyE) ||
+      Phaser.Input.Keyboard.JustDown(this.keyF) ||
       touchInput.interactPressed
     ) {
       touchInput.interactPressed = false;
@@ -567,7 +569,7 @@ export default class OutdoorScene extends Phaser.Scene {
     }
   }
 
-  // Tulisan "naik bis" + [E] di atas bis.
+  // Tulisan "naik bis" + [F] di atas bis.
   private buildBusPrompt(): Phaser.GameObjects.Container {
     const bus = this.place.bus!;
     const label = smooth(
@@ -575,7 +577,7 @@ export default class OutdoorScene extends Phaser.Scene {
     );
     const key = smooth(
       this.add
-        .text(0, 18, "[E]", textStyle(13, 3))
+        .text(0, 18, "[F]", textStyle(13, 3))
         .setOrigin(0.5, 0.5)
         .setColor("#ffd08a")
     );
@@ -594,9 +596,12 @@ export default class OutdoorScene extends Phaser.Scene {
     this.menuHits = [];
     this.menuBackdrop = undefined;
     // Rute cerita cuma muncul kalau berita hujan meteor sudah ditonton.
-    this.menuOptions = hasSeenMeteorNews()
-      ? [...bus.options, ...(bus.storyOptions ?? [])]
-      : bus.options;
+    this.menuOptions = [
+      ...(hasSeenMeteorNews()
+        ? [...bus.options, ...(bus.storyOptions ?? [])]
+        : bus.options),
+      { label: t("tidak jadi", "cancel"), cancel: true },
+    ];
     const w = MENU_W;
     const rowH = MENU_ROW_H;
     const h = menuHeight(this.menuOptions.length);
@@ -652,7 +657,7 @@ export default class OutdoorScene extends Phaser.Scene {
         .text(
           0,
           h / 2 - 15,
-                    t("[W/S] pilih \u00b7 [E] ok \u00b7 [Esc] batal", "[W/S] choose \u00b7 [E] ok \u00b7 [Esc] cancel"),
+                    t("[W/S] pilih \u00b7 [F] ok \u00b7 [Esc] batal", "[W/S] choose \u00b7 [F] ok \u00b7 [Esc] cancel"),
           menuTextStyle(13, 2)
         )
         .setOrigin(0.5, 0.5)
@@ -702,7 +707,7 @@ export default class OutdoorScene extends Phaser.Scene {
     this.menuOpen = false;
     this.game.events.emit("ftrman:bus-menu", false);
     this.menu?.setVisible(false);
-    this.menuHint.setText(t("[W/S] pilih \u00b7 [E] ok \u00b7 [Esc] batal", "[W/S] choose \u00b7 [E] ok \u00b7 [Esc] cancel"));
+    this.menuHint.setText(t("[W/S] pilih \u00b7 [F] ok \u00b7 [Esc] batal", "[W/S] choose \u00b7 [F] ok \u00b7 [Esc] cancel"));
   }
 
   private refreshMenuSelection(): void {
@@ -734,7 +739,7 @@ export default class OutdoorScene extends Phaser.Scene {
     }
 
     if (
-      Phaser.Input.Keyboard.JustDown(this.keyE) ||
+      Phaser.Input.Keyboard.JustDown(this.keyF) ||
       touchInput.interactPressed
     ) {
       touchInput.interactPressed = false;
@@ -763,6 +768,10 @@ export default class OutdoorScene extends Phaser.Scene {
   private selectMenuOption(): void {
     const opt = this.menuOptions[this.menuIndex];
     if (!opt) return;
+    if (opt.cancel) {
+      this.closeMenu();
+      return;
+    }
     if (opt.targetScene) {
       this.closeMenu();
       this.goTo(opt.targetScene);

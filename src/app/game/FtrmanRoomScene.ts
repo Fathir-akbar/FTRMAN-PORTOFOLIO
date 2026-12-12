@@ -4,7 +4,7 @@
 // tertutup, dan karpet. Kamar lebih lebar dari viewport sehingga
 // kamera mengikuti karakter saat jalan/lari.
 //
-// Interaksi (dekati + tekan E):
+// Interaksi (dekati + tekan F):
 //  - Meja komputer -> layar komputer besar (desktop FTR-OS)
 //  - Bingkai foto  -> popup profil About
 //  - Pintu         -> scene luar "House" (public/images/rumah-sore.png)
@@ -527,7 +527,7 @@ export default class FtrmanRoomScene extends Phaser.Scene {
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
   private keyA!: Phaser.Input.Keyboard.Key;
   private keyD!: Phaser.Input.Keyboard.Key;
-  private keyE!: Phaser.Input.Keyboard.Key;
+  private keyF!: Phaser.Input.Keyboard.Key;
   private keyShift!: Phaser.Input.Keyboard.Key;
   private player!: Phaser.GameObjects.Sprite;
   private shadow!: Phaser.GameObjects.Image;
@@ -765,10 +765,10 @@ export default class FtrmanRoomScene extends Phaser.Scene {
       });
     }
 
-    // --- Hint interact: kaca pembesar + badge "E" ---
+    // --- Hint interact: kaca pembesar + badge "F" ---
     const makeHint = (x: number, y: number) => {
       const badge = this.add
-        .text(9, 3, "E", {
+        .text(9, 3, "F", {
           fontFamily: "monospace",
           fontSize: "8px",
           color: "#ffa52d",
@@ -850,7 +850,7 @@ export default class FtrmanRoomScene extends Phaser.Scene {
     this.cursors = this.input.keyboard!.createCursorKeys();
     this.keyA = this.input.keyboard!.addKey("A", false);
     this.keyD = this.input.keyboard!.addKey("D", false);
-    this.keyE = this.input.keyboard!.addKey("E", false);
+    this.keyF = this.input.keyboard!.addKey("F", false);
     this.keyShift = this.input.keyboard!.addKey(
       Phaser.Input.Keyboard.KeyCodes.SHIFT, false
     );
@@ -973,7 +973,7 @@ export default class FtrmanRoomScene extends Phaser.Scene {
     this.shadow.x = this.player.x;
     this.shadow.y = SHADOW_Y;
 
-    // --- Cari objek terdekat lalu tampilkan hint & handle E ---
+    // --- Cari objek terdekat lalu tampilkan hint & handle F ---
     const px = this.player.x;
     let nearest: Interactable | null = null;
     let bestDist = Infinity;
@@ -997,7 +997,7 @@ export default class FtrmanRoomScene extends Phaser.Scene {
     if (
       nearest &&
       this.time.now >= this.interactBlockedUntil &&
-      (Phaser.Input.Keyboard.JustDown(this.keyE) || touchInput.interactPressed)
+      (Phaser.Input.Keyboard.JustDown(this.keyF) || touchInput.interactPressed)
     ) {
       touchInput.interactPressed = false;
       if (nearest.action) nearest.action();
@@ -1055,7 +1055,7 @@ export default class FtrmanRoomScene extends Phaser.Scene {
   // kamera, bukan di karakter.
   private showDialog(line: DialogLine): void {
     this.closeDialog(false);
-    // Sembunyikan hint E selama dialog terbuka.
+    // Sembunyikan hint F selama dialog terbuka.
     for (const item of this.interactables) item.hint.setVisible(false);
     const view = this.cameras.main.worldView;
     const boxW = Math.min(view.width - 16, 260);
@@ -1161,8 +1161,8 @@ export default class FtrmanRoomScene extends Phaser.Scene {
     screenHit.on("pointerdown", onPointer);
 
     // Tutup kalau key apa saja ditekan (setelah jeda sebentar biar klik
-    // tutup popup TV atau tombol E yang sama nggak langsung nembus nutup,
-    // dan E yang membuka popup tidak ikut menutup). Tombol gerak A/D dan
+    // tutup popup TV atau tombol F yang sama nggak langsung nembus nutup,
+    // dan F yang membuka popup tidak ikut menutup). Tombol gerak A/D dan
     // panah kiri/kanan sengaja TIDAK menutup dan TIDAK menggerakkan karakter
     // selama dialog terbuka (update juga berhenti total saat dialog ada).
     const onKey = (event?: KeyboardEvent) => {

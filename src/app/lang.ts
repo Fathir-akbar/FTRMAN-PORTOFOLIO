@@ -6,6 +6,30 @@ export type Lang = "en" | "id";
 
 const listeners = new Set<() => void>();
 
+const LANG_KEY = "ftrman-lang";
+let storedLang: Lang | null | undefined;
+
+function loadStoredLang(): Lang | null {
+  if (storedLang !== undefined) return storedLang;
+  try {
+    const v = window.localStorage.getItem(LANG_KEY);
+    storedLang = v === "en" || v === "id" ? v : null;
+  } catch {
+    storedLang = null;
+  }
+  return storedLang;
+}
+
+export function setLang(lang: Lang): void {
+  storedLang = lang;
+  try {
+    window.localStorage.setItem(LANG_KEY, lang);
+  } catch {
+    // penyimpanan tidak tersedia: pilihan tetap berlaku sesi ini
+  }
+  listeners.forEach((listener) => listener());
+}
+
 function subscribe(onChange: () => void) {
   listeners.add(onChange);
   const onLanguageChange = () => listeners.forEach((listener) => listener());
@@ -18,6 +42,8 @@ function subscribe(onChange: () => void) {
 
 function getLang(): Lang {
   if (typeof navigator === "undefined") return "id";
+  const stored = loadStoredLang();
+  if (stored) return stored;
   const raw = (
     navigator.language ||
     navigator.languages?.[0] ||

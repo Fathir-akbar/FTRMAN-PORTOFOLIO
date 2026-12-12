@@ -7,14 +7,14 @@ import {
   loadUploadedProjects,
   type GalleryProject,
 } from "../gallery-store";
-import { tt, useLang, type Lang } from "../lang";
+import { tt, useLang, setLang, type Lang } from "../lang";
 import { touchInput, resetTouchInput } from "../game/touchInput";
 
 // Overlay fullscreen buat mini game Phaser. Phaser di-dynamic import
 // begitu overlay dibuka pertama kali — gak nambah bundle halaman utama.
 // ESC membuka menu pause; pintu rumah di scene luar bisa dipakai masuk lagi.
 // Menu bis di scene luar juga memakai ESC (waktu terbuka, pause tidak jalan).
-// Interaksi: komputer di meja + E -> desktop ala Windows 11, dengan folder
+// Interaksi: komputer di meja + F -> desktop ala Windows 11, dengan folder
 // berisi Galeri Web & Skills serta Chrome; bingkai foto + E -> popup profil.
 
 // Tipe minimal game Phaser (structural, biar gak perlu import runtime)
@@ -101,6 +101,10 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
   const [closing, setClosing] = useState(false);
   const [showControlsIntro, setShowControlsIntro] = useState(true);
   const [pauseOpen, setPauseOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  useEffect(() => {
+    if (!pauseOpen) setSettingsOpen(false);
+  }, [pauseOpen]);
   // Menu bis di scene luar lagi terbuka: ESC dipakai buat menutup menu itu,
   // bukan buat membuka pause.
   const [busMenuOpen, setBusMenuOpen] = useState(false);
@@ -234,7 +238,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
   }, [showControlsIntro]);
 
   // ESC menutup panel/jendela yang aktif terlebih dahulu, lalu pause game.
-  // E juga buat mematikan komputer (scene lagi pause, jadi Phaser gak dengar).
+  // F juga buat mematikan komputer (scene lagi pause, jadi Phaser gak dengar).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -275,11 +279,11 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
         computerOpen &&
         !chromeOpen &&
         !isEditingText &&
-        (e.key === "e" || e.key === "E")
+        (e.key === "f" || e.key === "F")
       ) {
         setComputerOpen(false);
       }
-      if (tvOpen && !isEditingText && (e.key === "e" || e.key === "E")) {
+      if (tvOpen && !isEditingText && (e.key === "f" || e.key === "F")) {
         closeTv();
       }
     };
@@ -484,7 +488,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
                 onPointerCancel={() => { touchInput.interactHeld = false; }}
                 onPointerLeave={() => { touchInput.interactHeld = false; }}
               >
-                E
+                F
               </button>
             </div>
           </div>
@@ -495,7 +499,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
           className="game-controls-intro"
           onPointerDown={() => setShowControlsIntro(false)}
           role="status"
-          aria-label="WASD = move, SHIFT = run, E = interact. Press any key to continue."
+          aria-label="WASD = move, SHIFT = run, F = interact. Press any key to continue."
         >
           <div className="game-controls-card">
             <div className="game-controls-row game-kb-row">
@@ -512,7 +516,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
               <span className="game-controls-label">= RUN</span>
             </div>
             <div className="game-controls-row game-kb-row">
-              <kbd className="game-keycap">E</kbd>
+              <kbd className="game-keycap">F</kbd>
               <span className="game-controls-label">= INTERACT</span>
             </div>
             <div className="game-controls-row game-touch-row">
@@ -530,7 +534,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
               <span className="game-controls-label">= RUN (2x TAP)</span>
             </div>
             <div className="game-controls-row game-touch-row">
-              <kbd className="game-keycap">E</kbd>
+              <kbd className="game-keycap">F</kbd>
               <span className="game-controls-label">= INTERACT</span>
             </div>
             <span className="game-controls-continue game-kb-row">PRESS ANY KEY TO CONTINUE</span>
@@ -594,7 +598,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
                 </a>
               ))}
             </div>
-            <p className="game-popup-key">{tt(lang, "[E] tutup · klik luar juga bisa", "[E] close · click outside also works")}</p>
+            <p className="game-popup-key">{tt(lang, "[F] tutup · klik luar juga bisa", "[F] close · click outside also works")}</p>
           </div>
         </div>
       )}
@@ -626,7 +630,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
               className="h-full w-full object-contain"
               priority
             />
-            <p className="game-popup-key game-tv-key">{tt(lang, "[E] matikan TV", "[E] turn off TV")}</p>
+            <p className="game-popup-key game-tv-key">{tt(lang, "[F] matikan TV", "[F] turn off TV")}</p>
           </div>
         </div>
       )}
@@ -1192,7 +1196,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
               </div>
             </div>
             <p className="game-monitor-hint">
-              {tt(lang, "[E] / ESC matikan komputer · klik di luar monitor juga bisa", "[E] / ESC turn off computer · click outside the monitor also works")}
+              {tt(lang, "[F] / ESC matikan komputer · klik di luar monitor juga bisa", "[F] / ESC turn off computer · click outside the monitor also works")}
             </p>
           </div>
         </div>
@@ -1217,6 +1221,41 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
               >
                 {tt(lang, "Lanjut", "Resume")}
               </button>
+              <button
+                type="button"
+                className="game-pause-button"
+                aria-expanded={settingsOpen}
+                onClick={() => setSettingsOpen((v) => !v)}
+              >
+                {tt(lang, "Setting", "Settings")}
+              </button>
+              {settingsOpen && (
+                <div
+                  className="game-pause-settings"
+                  role="group"
+                  aria-label={tt(lang, "Bahasa", "Language")}
+                >
+                  <p className="game-pause-settings-label">
+                    {tt(lang, "Bahasa", "Language")}
+                  </p>
+                  <button
+                    type="button"
+                    className={`game-pause-button game-pause-button-lang${lang === "id" ? " is-active" : ""}`}
+                    aria-pressed={lang === "id"}
+                    onClick={() => setLang("id")}
+                  >
+                    Bahasa Indonesia
+                  </button>
+                  <button
+                    type="button"
+                    className={`game-pause-button game-pause-button-lang${lang === "en" ? " is-active" : ""}`}
+                    aria-pressed={lang === "en"}
+                    onClick={() => setLang("en")}
+                  >
+                    English
+                  </button>
+                </div>
+              )}
               <button
                 type="button"
                 className="game-pause-button"

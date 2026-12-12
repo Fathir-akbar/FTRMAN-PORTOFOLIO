@@ -4,7 +4,7 @@
 // React yang menulis state ini setiap tombol ditekan/dilepas. Scene
 // Phaser yang membaca tiap frame di update(). Interact ditandai
 // sebagai "baru ditekan" (just pressed) supaya scene bisa pakai
-// setara dengan Phaser.Input.Keyboard.JustDown(keyE) — React yang
+// setara dengan Phaser.Input.Keyboard.JustDown(keyF) — React yang
 // mengonsumsi flag itu tiap kali scene sudah membacanya.
 //
 // Lari di HP: bukan tombol terpisah lagi. Pencet tombol jalan
