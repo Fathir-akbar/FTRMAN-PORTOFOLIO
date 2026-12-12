@@ -167,16 +167,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
     };
   }, []);
 
-  // Batal menu bis dari HP: kirim Escape ke window, ditangkap Phaser
-  // (JustDown ESC di OutdoorScene). Handler Escape React sengaja
-  // mengabaikan saat busMenuOpen, jadi tidak bentrok.
-  const cancelBusMenu = useCallback(() => {
-    window.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true })
-    );
-  }, []);
-
-  // Tutup popup TV: scene dikasih tahu supaya sub di bawah karakter muncul.
+// Tutup popup TV: scene dikasih tahu supaya sub di bawah karakter muncul.
   const closeTv = useCallback(() => {
     setTvOpen(false);
     gameRef.current?.events.emit("ftrman:tv-closed");
@@ -404,53 +395,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
       <div ref={hostRef} className="game-overlay-host" />
 
       {/* ===== Tombol sentuh HP: cuma tampil di HP landscape (CSS) ===== */}
-      {!showControlsIntro && !anyPopupOpen && (
-        busMenuOpen ? (
-          <div className="game-touch-controls game-touch-controls-menu" aria-label="Kontrol menu bis">
-            <button
-              type="button"
-              className="game-touch-btn"
-              aria-label="Ke atas"
-              onContextMenu={(e) => e.preventDefault()}
-              onPointerDown={(e) => { e.preventDefault(); touchInput.upPressed = true; }}
-            >
-              ▲
-            </button>
-            <button
-              type="button"
-              className="game-touch-btn"
-              aria-label="Ke bawah"
-              onContextMenu={(e) => e.preventDefault()}
-              onPointerDown={(e) => { e.preventDefault(); touchInput.downPressed = true; }}
-            >
-              ▼
-            </button>
-            <button
-              type="button"
-              className="game-touch-btn game-touch-btn-main"
-              aria-label="Pilih"
-              onContextMenu={(e) => e.preventDefault()}
-              onPointerDown={(e) => {
-                e.preventDefault();
-                touchInput.interactPressed = true;
-                touchInput.interactHeld = true;
-              }}
-              onPointerUp={() => { touchInput.interactHeld = false; }}
-              onPointerCancel={() => { touchInput.interactHeld = false; }}
-              onPointerLeave={() => { touchInput.interactHeld = false; }}
-            >
-              E
-            </button>
-            <button
-              type="button"
-              className="game-touch-btn"
-              aria-label={tt(lang, "Batal", "Cancel")}
-              onClick={cancelBusMenu}
-            >
-              ✕
-            </button>
-          </div>
-        ) : (
+      {!showControlsIntro && !anyPopupOpen && !busMenuOpen && (
           <div className="game-touch-controls" aria-label="Kontrol sentuh">
             <button
               type="button"
@@ -515,7 +460,6 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
               </button>
             </div>
           </div>
-        )
       )}
 
       {showControlsIntro && (

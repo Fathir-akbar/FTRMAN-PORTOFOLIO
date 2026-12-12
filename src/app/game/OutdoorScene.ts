@@ -204,6 +204,8 @@ export default class OutdoorScene extends Phaser.Scene {
   private menuOptions: BusOption[] = [];
   private menuCursor!: Phaser.GameObjects.Text;
   private menuRows: Phaser.GameObjects.Text[] = [];
+  private menuHits: Phaser.GameObjects.Rectangle[] = [];
+  private menuBackdrop?: Phaser.GameObjects.Rectangle;
   private menuHint!: Phaser.GameObjects.Text;
   private keyEsc!: Phaser.Input.Keyboard.Key;
   private keyW!: Phaser.Input.Keyboard.Key;
@@ -587,6 +589,8 @@ export default class OutdoorScene extends Phaser.Scene {
     // supaya pilihan cerita selalu membaca progres terbaru.
     this.menu?.destroy();
     this.menuRows = [];
+    this.menuHits = [];
+    this.menuBackdrop = undefined;
     // Rute cerita cuma muncul kalau berita hujan meteor sudah ditonton.
     this.menuOptions = hasSeenMeteorNews()
       ? [...bus.options, ...(bus.storyOptions ?? [])]
@@ -619,6 +623,16 @@ export default class OutdoorScene extends Phaser.Scene {
           .text(-w / 2 + 38, firstRowY + i * rowH, opt.labelEn ? t(opt.label, opt.labelEn) : opt.label, menuTextStyle(20, 2))
           .setOrigin(0, 0.5)
       );
+      const hit = this.add
+        .rectangle(-w / 2 + 18, firstRowY + i * rowH, w - 36, rowH, 0xffffff, 0)
+        .setOrigin(0, 0.5)
+        .setInteractive({ useHandCursor: true });
+      hit.on("pointerdown", () => {
+        touchInput.busOptionPressed = true;
+        touchInput.busOptionIndex = i;
+      });
+      items.push(hit);
+      this.menuHits.push(hit);
       items.push(row);
       return row;
     });
@@ -643,6 +657,17 @@ export default class OutdoorScene extends Phaser.Scene {
         .setColor("#c9d4e2")
     );
     items.push(this.menuHint);
+
+    // Area sentuh luar pilihan: sentuh di sini untuk keluar dari menu.
+    // (Backdrop di belakang panel; pointerdown di pilihan terekam duluan.)
+    this.menuBackdrop = this.add
+      .rectangle(0, 0, 4000, 4000, 0x000000, 0)
+      .setOrigin(0.5, 0.5)
+      .setInteractive();
+    this.menuBackdrop.on("pointerdown", () => {
+      touchInput.busOutsidePressed = true;
+    });
+    items.unshift(this.menuBackdrop);
 
     // Taruh agak ke kanan bis supaya panel tidak terpotong tepi kiri layar.
     this.menu = this.add
@@ -711,17 +736,38 @@ export default class OutdoorScene extends Phaser.Scene {
       touchInput.interactPressed
     ) {
       touchInput.interactPressed = false;
-      const opt = this.menuOptions[this.menuIndex];
-      if (opt.targetScene) {
-        this.closeMenu();
-        this.goTo(opt.targetScene);
-      } else {
-        // Dummy: rute belum ada.
-        this.menuHint.setText(t("coming soon", "coming soon"));
+      this.selectMenuOption();
+    }
+
+    const tappedOption = touchInput.busOptionPressed;
+    if (tappedOption) {
+      touchInput.busOptionPressed = false;
+      const i = touchInput.busOptionIndex;
+      if (i >= 0 && i < this.menuOptions.length) {
+        this.menuIndex = i;
+        this.refreshMenuSelection();
+        this.selectMenuOption();
       }
     }
 
+    if (touchInput.busOutsidePressed) {
+      touchInput.busOutsidePressed = false;
+      if (!tappedOption) this.closeMenu();
+    }
+
     if (Phaser.Input.Keyboard.JustDown(this.keyEsc)) this.closeMenu();
+  }
+
+  private selectMenuOption(): void {
+    const opt = this.menuOptions[this.menuIndex];
+    if (!opt) return;
+    if (opt.targetScene) {
+      this.closeMenu();
+      this.goTo(opt.targetScene);
+    } else {
+      // Dummy: rute belum ada.
+      this.menuHint.setText(t("coming soon", "coming soon"));
+    }
   }
 
   private bob(): number {

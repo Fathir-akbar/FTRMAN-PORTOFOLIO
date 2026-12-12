@@ -21,6 +21,12 @@ export type TouchInput = {
   upPressed: boolean;
   /** True hanya pada frame setelah tombol turun baru ditekan (menu bis). */
   downPressed: boolean;
+  /** True hanya pada frame setelah user menyentuh satu pilihan bis. */
+  busOptionPressed: boolean;
+  /** Nomor pilihan bis yang disentuh (dipakai bila busOptionPressed true). */
+  busOptionIndex: number;
+  /** True hanya pada frame setelah user menyentuh di luar pilihan bis. */
+  busOutsidePressed: boolean;
 };
 
 export const touchInput: TouchInput = {
@@ -33,6 +39,9 @@ export const touchInput: TouchInput = {
   interactHeld: false,
   upPressed: false,
   downPressed: false,
+  busOptionPressed: false,
+  busOptionIndex: 0,
+  busOutsidePressed: false,
 };
 
 // Panggil tiap tombol dilepas / game ditutup supaya tidak nyangkut
@@ -47,4 +56,7 @@ export function resetTouchInput(): void {
   touchInput.interactHeld = false;
   touchInput.upPressed = false;
   touchInput.downPressed = false;
+  touchInput.busOptionPressed = false;
+  touchInput.busOptionIndex = 0;
+  touchInput.busOutsidePressed = false;
 }
