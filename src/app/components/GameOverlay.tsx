@@ -37,8 +37,12 @@ type GameHandle = {
 
 const SCENE_KEY = "FtrmanRoom";
 const SCENE_KEYS = ["FtrmanRoom", "House", "Sawah"] as const;
-// Status scene Phaser: RUNNING = 5, PAUSED = 6 (Phaser.Scenes. frontier consts).
-// Dibaca dari sys.settings.status supaya pause/resume tidak menebak.
+// Status scene Phaser dari Phaser.Scenes: RUNNING = 5, PAUSED = 6
+// (node_modules/phaser/src/scene/const.js). Scene aktif yang benar-benar
+// jalan berstatus RUNNING; scene lain yang pernah dibuat bisa saja
+// berstatus selain PAUSED (mis. SHUTDOWN/destroyed), jadi deteksi scene
+// aktif wajib cek RUNNING, bukan sekadar tidak PAUSED.
+const PHASER_RUNNING = 5;
 const PHASER_PAUSED = 6;
 
 const ABOUT_SOCIALS = [
@@ -168,7 +172,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
       if (!g) return SCENE_KEY;
       for (const k of SCENE_KEYS) {
         const sc = g.scene.getScene(k);
-        if (sc && sc.sys.settings.status !== PHASER_PAUSED) return k;
+        if (sc && sc.sys.settings.status === PHASER_RUNNING) return k;
       }
       return activeSceneRef.current;
     })();
@@ -467,10 +471,10 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
     const mgr = gameRef.current?.scene;
     if (!mgr) return;
     if (anyPopupOpen) {
-      // Segarkan scene aktif dari status semua scene.
+      // Segarkan scene aktif: hanya scene berstatus RUNNING yang jalan.
       for (const k of SCENE_KEYS) {
         const sc = mgr.getScene(k);
-        if (sc && sc.sys.settings.status !== PHASER_PAUSED) {
+        if (sc && sc.sys.settings.status === PHASER_RUNNING) {
           activeSceneRef.current = k;
           break;
         }
