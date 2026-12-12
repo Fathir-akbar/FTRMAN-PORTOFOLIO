@@ -130,18 +130,18 @@ function drawCityBg(scene: Phaser.Scene, key: string): void {
   g.setVisible(false);
   const rnd = makeRandom(20261212);
 
-  // Langit sore (pita gradien).
-  const skyBands = [0x6f9fd0, 0x8fb8dd, 0xb3cfe6, 0xd8d9d3, 0xf3cf9d, 0xf7b978];
+  // Langit sore (pita gradien) — suasana sore/menjelang malam.
+  const skyBands = [0x4a6fa5, 0x7a9cc8, 0xb8a89a, 0xe8a86a, 0xf28c4a, 0xd96a3a];
   skyBands.forEach((color, i) => {
     g.fillStyle(color, 1);
     g.fillRect(0, i * 34, WORLD_W, 34);
   });
 
-  // Matahari sore + awan.
-  g.fillStyle(0xfff2c0, 0.9);
-  g.fillCircle(430, 58, 26);
-  g.fillStyle(0xfff7dc, 0.35);
-  g.fillCircle(430, 58, 44);
+  // Matahari sore rendah + awan.
+  g.fillStyle(0xffc07a, 0.95);
+  g.fillCircle(430, 92, 22);
+  g.fillStyle(0xff9a5a, 0.3);
+  g.fillCircle(430, 92, 40);
   g.fillStyle(0xffffff, 0.5);
   for (let x = 120; x < WORLD_W; x += 340) {
     const y = 30 + rnd() * 60;
@@ -364,6 +364,18 @@ export default class CityScene extends Phaser.Scene {
     if (!this.textures.exists("bus-sprite")) {
       this.load.image("bus-sprite", "/images/bus1.png?v=2");
     }
+    // Pohon baru (gambar, bukan prosedural).
+    if (!this.textures.exists("city-tree-img")) {
+      this.load.image("city-tree-img", "/images/pohon.png");
+    }
+    // NPC baru: spritesheet 2 baris (laki-laki atas, perempuan bawah),
+    // 4 frame jalan ke kanan per baris.
+    if (!this.textures.exists("npc-sekolah")) {
+      this.load.spritesheet("npc-sekolah", "/images/npc-sekolah.png", {
+        frameWidth: 384,
+        frameHeight: 512,
+      });
+    }
     for (const key of PLAYER_SHEETS) {
       if (!this.textures.exists(key)) {
         this.load.spritesheet(key, `/images/${key}.png`, {
@@ -385,13 +397,15 @@ export default class CityScene extends Phaser.Scene {
 
     drawCityBg(this, "city-bg");
     drawStreetLamp(this, "city-lamp");
-    drawTree(this, "city-tree");
     drawBench(this, "city-bench");
     drawBusStopSign(this, "city-bus-stop");
     drawEndSign(this, "city-end-sign");
 
     // Teks halus seperti scene luar lain.
     this.textures.get("city-bg").setFilter(Phaser.Textures.FilterMode.LINEAR);
+    if (this.textures.exists("city-tree-img")) {
+      this.textures.get("city-tree-img").setFilter(Phaser.Textures.FilterMode.LINEAR);
+    }
 
     // Bayangan orang (sekali saja, global).
     if (!this.textures.exists("city-shadow")) {
@@ -432,6 +446,26 @@ export default class CityScene extends Phaser.Scene {
       });
     }
 
+    // Animasi jalan NPC baru (4 frame per baris).
+    if (this.textures.exists("npc-sekolah")) {
+      if (!this.anims.exists("npc-male-walk")) {
+        this.anims.create({
+          key: "npc-male-walk",
+          frames: this.anims.generateFrameNumbers("npc-sekolah", { start: 0, end: 3 }),
+          frameRate: 8,
+          repeat: -1,
+        });
+      }
+      if (!this.anims.exists("npc-female-walk")) {
+        this.anims.create({
+          key: "npc-female-walk",
+          frames: this.anims.generateFrameNumbers("npc-sekolah", { start: 4, end: 7 }),
+          frameRate: 8,
+          repeat: -1,
+        });
+      }
+    }
+
     // --- Latar kota panjang ---
     this.add
       .image(0, 0, "city-bg")
@@ -443,7 +477,11 @@ export default class CityScene extends Phaser.Scene {
       this.add.image(x, GROUND_Y - 6, "city-lamp").setOrigin(0.5, 1).setDepth(2);
     }
     for (let x = 620; x < WORLD_W - 120; x += 540) {
-      this.add.image(x, GROUND_Y - 4, "city-tree").setOrigin(0.5, 1).setDepth(2.5);
+      this.add
+        .image(x, GROUND_Y - 2, "city-tree-img")
+        .setOrigin(0.5, 1)
+        .setScale(0.22)
+        .setDepth(2.5);
     }
     for (let x = 900; x < WORLD_W - 160; x += 720) {
       this.add.image(x, GROUND_Y + 2, "city-bench").setOrigin(0.5, 1).setDepth(3);
@@ -539,66 +577,66 @@ export default class CityScene extends Phaser.Scene {
   }
 
   // Semua NPC kota: yang diam, yang santai, yang terburu-buru, yang
-  // jogging, dan yang jalan dengan temannya. Tint membedakan orangnya
-  // karena spritesheet yang tersedia hanya sheet pemain.
+  // NPC kota memakai spritesheet npc-sekolah.png (laki-laki/perempuan).
   private buildNpcs(): void {
     // --- Diam berdiri di trotoar ---
-    this.makeNpc(470, -1, "still", 0xbfd4ff, 0);
-    this.makeNpc(1480, 1, "still", 0xffd9a3, 0);
-    this.makeNpc(2430, -1, "still", 0xc8f0c0, 0);
-    this.makeNpc(3120, 1, "still", 0xf3b8e0, 0);
+    this.makeNpc(470, -1, "still", "male", 0);
+    this.makeNpc(1480, 1, "still", "female", 0);
+    this.makeNpc(2430, -1, "still", "male", 0);
+    this.makeNpc(3120, 1, "still", "female", 0);
 
-    // --- Jalan santai (pelan, animasi jalan biasa) ---
-    this.makeNpc(820, 1, "relaxed", 0xffb3a3, 0.03);
-    this.makeNpc(2050, -1, "relaxed", 0xa3e0ff, 0.028);
-    this.makeNpc(3300, 1, "relaxed", 0xd8c8ff, 0.032);
+    // --- Jalan santai (pelan) ---
+    this.makeNpc(820, 1, "relaxed", "male", 0.03);
+    this.makeNpc(2050, -1, "relaxed", "female", 0.028);
+    this.makeNpc(3300, 1, "relaxed", "male", 0.032);
 
-    // --- Terburu-buru (cepat, animasi lari tapi langkah pendek) ---
-    this.makeNpc(1250, 1, "hurry", 0xffe29a, 0.085);
-    this.makeNpc(2750, -1, "hurry", 0xff9d9d, 0.09);
+    // --- Terburu-buru (cepat) ---
+    this.makeNpc(1250, 1, "hurry", "female", 0.085);
+    this.makeNpc(2750, -1, "hurry", "male", 0.09);
 
-    // --- Jogging (lebih cepat dari terburu-buru) ---
-    this.makeNpc(420, 1, "jogging", 0xa8ffc3, 0.125);
-    this.makeNpc(1750, -1, "jogging", 0x9df2ff, 0.12);
-    this.makeNpc(2650, 1, "jogging", 0xffc48f, 0.13);
+    // --- Jogging ---
+    this.makeNpc(420, 1, "jogging", "male", 0.125);
+    this.makeNpc(1750, -1, "jogging", "female", 0.12);
+    this.makeNpc(2650, 1, "jogging", "male", 0.13);
 
-    // --- Jalan dengan temannya (sepasang, berdampingan) ---
-    this.makeNpcPair(1050, 1, "relaxed", 0.035, 0xffb3ba, 0xbae6ff);
-    this.makeNpcPair(2250, -1, "relaxed", 0.033, 0xc3f0ca, 0xffe6a3);
-    this.makeNpcPair(3450, -1, "jogging", 0.115, 0xd8b4fe, 0x9df2ff);
+    // --- Jalan dengan temannya (sepasang) ---
+    this.makeNpcPair(1050, 1, "relaxed", 0.035, "male", "female");
+    this.makeNpcPair(2250, -1, "relaxed", 0.033, "female", "male");
+    this.makeNpcPair(3450, -1, "jogging", 0.115, "male", "female");
   }
 
   private makeNpc(
     x: number,
     dir: number,
     kind: NpcKind,
-    tint: number,
+    gender: "male" | "female",
     speed: number,
     leader?: Npc,
     offset = 0
   ): Npc {
-    const sheet = dir < 0 ? PLAYER_KEY_WALK_LEFT : PLAYER_KEY_WALK_RIGHT;
+    const frame = gender === "male" ? 0 : 4;
     const sprite = this.add
-      .sprite(x, GROUND_Y, sheet, 0)
+      .sprite(x, GROUND_Y, "npc-sekolah", frame)
       .setOrigin(0.5, 1)
       .setDepth(6)
-      .setTint(tint);
+      .setScale(0.172);
+    if (dir < 0) sprite.setFlipX(true);
     const shadow = this.add
       .image(x, GROUND_Y, "city-shadow")
       .setOrigin(0.5, 0.5)
       .setDepth(5)
-      .setTint(tint);
+      .setScale(2.1, 1);
 
     if (kind !== "still") {
-      const animKey =
+      const animKey = gender === "male" ? "npc-male-walk" : "npc-female-walk";
+      if (this.anims.exists(animKey)) sprite.play(animKey);
+      const rate =
         kind === "relaxed" || kind === "friend"
-          ? dir < 0
-            ? "walk-left"
-            : "walk-right"
-          : dir < 0
-            ? "run-left"
-            : "run-right";
-      sprite.play(animKey);
+          ? 1
+          : kind === "hurry"
+            ? 1.35
+            : 1.6;
+      sprite.anims.timeScale = rate;
     }
 
     const npc: Npc = {
@@ -623,12 +661,12 @@ export default class CityScene extends Phaser.Scene {
     dir: number,
     kind: NpcKind,
     speed: number,
-    tintLeader: number,
-    tintFriend: number
+    genderLeader: "male" | "female",
+    genderFriend: "male" | "female"
   ): void {
     const friendKind: NpcKind = "friend";
-    const leader = this.makeNpc(x, dir, kind, tintLeader, speed);
-    this.makeNpc(x - dir * 42, dir, friendKind, tintFriend, speed, leader, 42);
+    const leader = this.makeNpc(x, dir, kind, genderLeader, speed);
+    this.makeNpc(x - dir * 42, dir, friendKind, genderFriend, speed, leader, 42);
   }
 
   // Gerakkan semua NPC. Yang jalan terus lurus sampai keluar peta, lalu
