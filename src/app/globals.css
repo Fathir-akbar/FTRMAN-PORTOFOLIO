@@ -414,6 +414,10 @@ body {
 /* Tombol pause khusus HP: pojok kiri atas, di bawah safe-area.
    Default sembunyi (desktop tidak kena); tampil cuma di
    (pointer: coarse) landscape lewat media query di bawah. */
+.game-touch-f-close {
+  display: none;
+}
+
 .game-touch-pause-corner {
   display: none;
   position: absolute;
@@ -436,6 +440,19 @@ body {
 
   .game-touch-pause-corner {
     display: inline-grid;
+  }
+
+  /* Tombol F penutup popup: pojok kanan bawah, di atas popup.
+     Cuma tampil saat popup TV/foto/komputer terbuka (React yang render). */
+  .game-touch-f-close {
+    display: inline-grid;
+    position: absolute;
+    right: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    z-index: 9;
+    width: 60px;
+    height: 60px;
+    font-size: 1.3rem;
   }
 
   /* Intro kontrol: baris keyboard diganti baris sentuh di HP */

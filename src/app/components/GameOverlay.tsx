@@ -327,7 +327,6 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
         computerOpen &&
         !chromeOpen &&
         !isEditingText &&
-        performance.now() - popupOpenedAtRef.current > 600 &&
         (e.key === "f" || e.key === "F")
       ) {
         setComputerOpen(false);
@@ -338,7 +337,6 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
       if (
         aboutOpen &&
         !isEditingText &&
-        performance.now() - popupOpenedAtRef.current > 600 &&
         (e.key === "f" || e.key === "F")
       ) {
         setAboutOpen(false);
@@ -518,6 +516,25 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
           onClick={() => setPauseOpen(true)}
         >
           ☰
+        </button>
+      )}
+
+      {/* ===== Tombol F HP saat popup terbuka: tekan F untuk menutup ===== */}
+      {!showControlsIntro && (aboutOpen || tvOpen || computerOpen) && (
+        <button
+          type="button"
+          className="game-touch-btn game-touch-f-close"
+          aria-label={tt(lang, "Tutup dengan F", "Close with F")}
+          onContextMenu={(e) => e.preventDefault()}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            // Popup dibuka scene; tap ini menutup popup yang sedang terbuka.
+            if (aboutOpen) setAboutOpen(false);
+            else if (tvOpen) closeTv();
+            else if (computerOpen) setComputerOpen(false);
+          }}
+        >
+          F
         </button>
       )}
 

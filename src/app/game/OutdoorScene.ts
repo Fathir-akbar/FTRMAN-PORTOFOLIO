@@ -664,7 +664,7 @@ export default class OutdoorScene extends Phaser.Scene {
         .text(
           0,
           h / 2 - 15,
-                    t("[W/S] pilih \u00b7 [F] ok \u00b7 [Esc] batal", "[W/S] choose \u00b7 [F] ok \u00b7 [Esc] cancel"),
+                    t("[W/S] pilih \u00b7 [F] ok", "[W/S] choose \u00b7 [F] ok"),
           menuTextStyle(13, 2)
         )
         .setOrigin(0.5, 0.5)
@@ -714,7 +714,7 @@ export default class OutdoorScene extends Phaser.Scene {
     this.menuOpen = false;
     this.game.events.emit("ftrman:bus-menu", false);
     this.menu?.setVisible(false);
-    this.menuHint.setText(t("[W/S] pilih \u00b7 [F] ok \u00b7 [Esc] batal", "[W/S] choose \u00b7 [F] ok \u00b7 [Esc] cancel"));
+    this.menuHint.setText(t("[W/S] pilih \u00b7 [F] ok", "[W/S] choose \u00b7 [F] ok"));
   }
 
   private refreshMenuSelection(): void {
