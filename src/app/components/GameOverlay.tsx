@@ -638,9 +638,10 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
               type="button"
               className="game-popup-close game-tv-close"
               onClick={closeTv}
-              aria-label={tt(lang, "Matikan TV", "Turn off TV")}
+              aria-label={tt(lang, "Tutup TV", "Close TV")}
             >
-              ✕
+              <span className="game-close-icon" aria-hidden="true">✕</span>
+              <span className="game-close-label">{tt(lang, "Tutup TV", "Close TV")}</span>
             </button>
             <Image
               src="/images/berita-meteor.png"
@@ -664,6 +665,17 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
           aria-label="Komputer FTRMAN"
           onClick={() => setComputerOpen(false)} // klik luar monitor = matikan
         >
+          <button
+            type="button"
+            className="game-close-labeled"
+            onClick={(e) => {
+              e.stopPropagation();
+              setComputerOpen(false);
+            }}
+            aria-label={tt(lang, "Tutup Komputer", "Close Computer")}
+          >
+            {tt(lang, "Tutup Komputer", "Close Computer")}
+          </button>
           <div
             className="game-monitor"
             onClick={(e) => e.stopPropagation()}

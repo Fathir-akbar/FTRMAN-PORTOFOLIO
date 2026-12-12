@@ -617,6 +617,16 @@ body {
   color: #ffa52d;
 }
 
+/* Label teks pada tombol ✕: sembunyi di desktop, tampil di HP landscape */
+.game-close-label {
+  display: none;
+}
+
+/* Tombol keluar komputer di kanan atas layar HP (label jelas, gampang diklik) */
+.game-close-labeled {
+  display: none;
+}
+
 .game-popup-photo {
   position: relative;
   width: 96px;
@@ -1777,6 +1787,66 @@ body {
 
   .win-tray-battery svg {
     width: 18px;
+  }
+}
+
+/* Di HP landscape: tombol tutup bertuliskan "Tutup …" di kanan atas,
+   karena klik di luar monitor/TV sulit ditekan di layar kecil. Desktop:
+   tetap ikon ✕ kecil, tidak berubah. */
+@media (pointer: coarse) and (orientation: landscape) {
+  .game-close-label {
+    display: inline;
+  }
+
+  .game-close-icon {
+    display: none;
+  }
+
+  .game-popup-close.game-tv-close {
+    top: -2.9rem;
+    right: 0;
+    padding: 0.55rem 1rem;
+    min-height: 46px;
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid rgba(255, 255, 255, 0.5);
+    border-bottom-width: 3px;
+    border-radius: 999px;
+    background: rgba(20, 21, 22, 0.78);
+    color: #f4f5ef;
+    font-family: monospace;
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    touch-action: manipulation;
+  }
+
+  .game-close-labeled {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    position: absolute;
+    top: calc(10px + env(safe-area-inset-top, 0px));
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    z-index: 9;
+    min-height: 48px;
+    padding: 0.65rem 1.15rem;
+    border: 1px solid rgba(255, 255, 255, 0.55);
+    border-bottom-width: 4px;
+    border-radius: 999px;
+    background: #ffa52d;
+    color: #141518;
+    font-family: monospace;
+    font-size: 0.85rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .game-close-labeled:active {
+    transform: scale(0.97);
   }
 }
 
