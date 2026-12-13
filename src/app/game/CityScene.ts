@@ -423,28 +423,41 @@ function makeRandom(seed: number): () => number {
 
 // Latar kota prosedural: langit sore, siluet gedung jauh, gedung-gedung
 // dengan jendela dan toko di lantai dasar, trotoar, dan jalan aspal.
-function drawCityBg(scene: Phaser.Scene, key: string): void {
+function drawCityBg(scene: Phaser.Scene, key: string): number {
   const g = scene.add.graphics();
   g.setVisible(false);
   const rnd = makeRandom(20261212);
 
-  // Langit sore (pita gradien) — suasana sore/menjelang malam.
-  const skyBands = [0x4a6fa5, 0x7a9cc8, 0xb8a89a, 0xe8a86a, 0xf28c4a, 0xd96a3a];
+  // Langit sore (pita gradien) — suasana sore/menjelang malam:
+  // bagian atas biru tua keunguan, makin ke bawah makin oranye.
+  const skyBands = [0x2e375f, 0x55497e, 0x9a5f7d, 0xd97e52, 0xf2994a, 0xe87a3d];
   skyBands.forEach((color, i) => {
     g.fillStyle(color, 1);
     g.fillRect(0, i * 34, WORLD_W, 34);
   });
 
-  // Matahari sore rendah + awan.
-  g.fillStyle(0xffc07a, 0.95);
-  g.fillCircle(430, 92, 22);
-  g.fillStyle(0xff9a5a, 0.3);
-  g.fillCircle(430, 92, 40);
-  g.fillStyle(0xffffff, 0.5);
+  // Matahari sore rendah di dekat cakrawala + awan kemerahan.
+  g.fillStyle(0xff8a4a, 0.35);
+  g.fillCircle(430, 178, 58);
+  g.fillStyle(0xffa85a, 0.95);
+  g.fillCircle(430, 178, 30);
+  g.fillStyle(0xffd9a0, 0.9);
+  g.fillCircle(430, 178, 20);
+  g.fillStyle(0xe8a0a8, 0.45);
   for (let x = 120; x < WORLD_W; x += 340) {
     const y = 30 + rnd() * 60;
     g.fillEllipse(x, y, 130 + rnd() * 90, 20);
     g.fillEllipse(x + 46, y + 8, 100, 16);
+  }
+  // Burung sore terbang jauh (dua goresan kecil).
+  g.lineStyle(2, 0x2e2a3a, 0.8);
+  for (let x = 260; x < WORLD_W; x += 520) {
+    const y = 52 + rnd() * 40;
+    g.beginPath();
+    g.moveTo(x - 9, y);
+    g.lineTo(x, y - 4);
+    g.lineTo(x + 9, y);
+    g.strokePath();
   }
 
   const baseY = 288; // kaki gedung menempel di trotoar
@@ -453,36 +466,64 @@ function drawCityBg(scene: Phaser.Scene, key: string): void {
   for (let x = -20; x < WORLD_W; x += 90 + rnd() * 70) {
     const w = 80 + rnd() * 90;
     const h = 130 + rnd() * 110;
-    g.fillStyle(0x7d93ad, 0.75);
+    g.fillStyle(0x565a7d, 0.85);
     g.fillRect(x, baseY - h, w, h);
   }
 
   // Gedung-gedung dekat dengan jendela dan toko lantai dasar.
-  const buildingColors = [0xb08968, 0x9db4c0, 0xc7a184, 0x8fa3b8, 0xbfae9d, 0xa8b8a0];
+  const buildingColors = [0x8a6a58, 0x687d94, 0x9a7560, 0x5f7088, 0x8f7f70, 0x6f7f6f];
   const awningColors = [0xc0392b, 0x2e7d6b, 0x31517d, 0xd9a441, 0x7d4a7d];
-  let x = -16;
+  let x = -140;
   let buildingIndex = 0;
+  // Indomaret diletakkan 2 gedung sebelum ujung kiri (papan ujung jalan).
+  // Jadi 2 gedung prosedural pertama (paling kiri) digambar normal,
+  // slot gedung ke-3 diganti Indomaret, lalu gedung berikutnya normal.
+  const INDOMARET_GAP = 400;
+  let indomaretX = 0;
   while (x < WORLD_W + 40) {
     const w = 150 + rnd() * 170;
     const h = 190 + rnd() * 110;
+    if (buildingIndex === 2) {
+      // Slot gedung ke-3: simpan posisi tengah slot untuk Indomaret,
+      // lalu lewati (ruang kosong) supaya tidak tumpang tindih.
+      indomaretX = x + 130;
+      x += INDOMARET_GAP;
+      buildingIndex++;
+      continue;
+    }
+    // Gedung tepat di kanan Indomaret diperlebar ke kiri
+    // supaya menempel langsung pada gambar Indomaret (tanpa gap).
+    // Gambar Indomaret asli 415x412, pada skala 0.72 lebarnya \u00b1299 px,
+    // tepi kanan isi gambarnya ada di indomaretX + \u00b1139 (fasad) sampai
+    // indomaretX + \u00b1144 (bawah), sedangkan gedung ini mulai di
+    // x = slotX + 400 dengan indomaretX = slotX + 130, jadi ada sisa
+    // gap \u00b161 px. Perlebar 135 px ke kiri: gap tertutup dan gedung
+    // sedikit masuk ke belakang Indomaret (Indomaret depth 1 di atas
+    // latar depth 0, jadi tidak menimpa isi gambar Indomaret).
+    let bx = x;
+    let bw = w;
+    if (buildingIndex === 3) {
+      bx = x - 135;
+      bw = w + 135;
+    }
     const top = baseY - h;
     const color = buildingColors[buildingIndex % buildingColors.length];
     g.fillStyle(color, 1);
-    g.fillRect(x, top, w, h);
+    g.fillRect(bx, top, bw, h);
     // Atap + lis atas.
     g.fillStyle(0x4a3f35, 1);
-    g.fillRect(x - 4, top - 6, w + 8, 8);
+    g.fillRect(bx - 4, top - 6, bw + 8, 8);
     g.fillStyle(0xffffff, 0.18);
-    g.fillRect(x, top + 2, w, 4);
+    g.fillRect(bx, top + 2, bw, 4);
 
     // Jendela lantai atas: sebagian menyala hangat.
-    const cols = Math.max(2, Math.floor(w / 34));
+    const cols = Math.max(2, Math.floor(bw / 34));
     const rows = Math.max(2, Math.floor((h - 70) / 32));
     for (let c = 0; c < cols; c++) {
       for (let r = 0; r < rows; r++) {
-        const wx = x + 14 + c * 34;
+        const wx = bx + 14 + c * 34;
         const wy = top + 16 + r * 32;
-        g.fillStyle(rnd() < 0.35 ? 0xffd98a : 0x24344c, 1);
+        g.fillStyle(rnd() < 0.6 ? 0xffd98a : 0x1c2738, 1);
         g.fillRect(wx, wy, 20, 22);
         g.fillStyle(0xffffff, 0.25);
         g.fillRect(wx, wy, 20, 3);
@@ -494,20 +535,20 @@ function drawCityBg(scene: Phaser.Scene, key: string): void {
     if (rnd() < 0.7) {
       const awning = awningColors[buildingIndex % awningColors.length];
       g.fillStyle(awning, 1);
-      g.fillRect(x + 8, gy - 6, w - 16, 10);
+      g.fillRect(bx + 8, gy - 6, bw - 16, 10);
       g.fillStyle(0x1d2c3f, 1);
-      g.fillRect(x + 16, gy + 6, w - 60, 50);
+      g.fillRect(bx + 16, gy + 6, bw - 60, 50);
       g.fillStyle(0x9fc6da, 0.75); // kaca etalase memantulkan langit
-      g.fillRect(x + 20, gy + 10, w - 76, 18);
+      g.fillRect(bx + 20, gy + 10, bw - 76, 18);
       g.fillStyle(0x5a4632, 1);
-      g.fillRect(x + w - 38, gy + 6, 22, 52); // pintu toko
+      g.fillRect(bx + bw - 38, gy + 6, 22, 52); // pintu toko
       g.fillStyle(0xd9b169, 1);
-      g.fillRect(x + w - 32, gy + 30, 4, 3);
+      g.fillRect(bx + bw - 32, gy + 30, 4, 3);
     } else {
       g.fillStyle(0x3c4654, 1);
-      g.fillRect(x + w / 2 - 14, gy, 28, 58); // pintu gedung
+      g.fillRect(bx + bw / 2 - 14, gy, 28, 58); // pintu gedung
       g.fillStyle(0xd9b169, 1);
-      g.fillRect(x + w / 2 + 6, gy + 28, 4, 3);
+      g.fillRect(bx + bw / 2 + 6, gy + 28, 4, 3);
     }
 
     x += w + 6 + rnd() * 14;
@@ -516,9 +557,9 @@ function drawCityBg(scene: Phaser.Scene, key: string): void {
 
   // Trotoar: permukaan beton terang dengan garis ubin, lalu trotoar
   // menaik sedikit di atas jalan (curb), lalu aspal dengan marka putus.
-  g.fillStyle(0xa8adb0, 1);
+  g.fillStyle(0x8f8a96, 1);
   g.fillRect(0, baseY, WORLD_W, 36);
-  g.fillStyle(0xbfc4c6, 1);
+  g.fillStyle(0xa8a4b0, 1);
   g.fillRect(0, baseY, WORLD_W, 5);
   g.fillStyle(0x83898d, 0.8);
   for (let tx = 0; tx < WORLD_W; tx += 36) {
@@ -526,7 +567,7 @@ function drawCityBg(scene: Phaser.Scene, key: string): void {
   }
   g.fillStyle(0x6e7479, 1);
   g.fillRect(0, baseY + 36, WORLD_W, 9); // curb
-  g.fillStyle(0x2e3238, 1);
+  g.fillStyle(0x26202e, 1);
   g.fillRect(0, baseY + 45, WORLD_W, WORLD_H - baseY - 45); // aspal
   g.fillStyle(0xf5d76e, 1);
   for (let tx = 20; tx < WORLD_W; tx += 90) {
@@ -535,6 +576,7 @@ function drawCityBg(scene: Phaser.Scene, key: string): void {
 
   g.generateTexture(key, WORLD_W, WORLD_H);
   g.destroy();
+  return indomaretX;
 }
 
 // Lampu jalan 28x110: tiang, lengan, kepala lampu menyala.
@@ -666,6 +708,10 @@ export default class CityScene extends Phaser.Scene {
     if (!this.textures.exists("bus-sprite")) {
       this.load.image("bus-sprite", "/images/bus1.png?v=2");
     }
+    // Indomaret di ujung kiri kota (latar sudah transparan dari file-nya).
+    if (!this.textures.exists("indomaret")) {
+      this.load.image("indomaret", "/images/indomaret.png");
+    }
     // Pohon baru (1) dan (2), dipakai utuh tanpa crop.
     if (!this.textures.exists("city-tree-a")) {
       this.load.image("city-tree-a", "/images/pohon%20(1).png");
@@ -705,7 +751,7 @@ export default class CityScene extends Phaser.Scene {
     this.menu = undefined;
     this.npcs = [];
 
-    drawCityBg(this, "city-bg");
+    const indomaretX = drawCityBg(this, "city-bg");
     drawStreetLamp(this, "city-lamp");
     drawBench(this, "city-bench");
     drawBusStopSign(this, "city-bus-stop");
@@ -802,6 +848,17 @@ export default class CityScene extends Phaser.Scene {
       .image(0, 0, "city-bg")
       .setOrigin(0, 0)
       .setDepth(0);
+    // Indomaret ditempatkan 2 gedung sebelum ujung kiri (papan ujung).
+    if (this.textures.exists("indomaret") && indomaretX > 0) {
+      this.textures
+        .get("indomaret")
+        .setFilter(Phaser.Textures.FilterMode.LINEAR);
+      this.add
+        .image(indomaretX, 288, "indomaret")
+        .setOrigin(0.5, 1)
+        .setScale(0.72)
+        .setDepth(1);
+    }
 
     // --- Dekorasi trotoar: lampu, pohon, bangku (mundur dari jalur jalan) ---
     for (let x = 480; x < WORLD_W; x += 380) {
