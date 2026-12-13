@@ -8,8 +8,9 @@
 //  - Meja komputer -> layar komputer besar (desktop FTR-OS)
 //  - Bingkai foto  -> popup profil About
 //  - Pintu         -> scene luar "House" (public/images/rumah-sore.png)
-//  - TV tembok     -> popup siaran berita; baru bisa dipakai setelah pemain
-//                     keluar rumah lalu balik lagi (sebelum itu layar hitam)
+//  - TV tembok     -> popup siaran berita; baru menyala setelah pemain memilih
+//                     "mau jalan jalan" saat ngobrol dengan Fathir (sebelum
+//                     itu layar hitam)
 // Di luar: Sawah (public/images/pegunungan-sore.png). Lihat OutdoorScene.ts.
 //
 // Ruangan digambar prosedural (pixel art) & di-upscale NEAREST; karakter
@@ -17,11 +18,19 @@
 // public/images/hero-{walk,run}-{right,left}.png.
 
 import Phaser from "phaser";
-import OutdoorScene, { HOUSE_PLACE, SAWAH_PLACE } from "./OutdoorScene";
+import OutdoorScene, {
+  HOUSE_PLACE,
+  SAWAH_PLACE,
+  drawChatBubble,
+} from "./OutdoorScene";
 import CityScene from "./CityScene";
-import { markMeteorNewsSeen } from "./progress";
+import { hasWalkTalked, markMeteorNewsSeen } from "./progress";
 import { touchInput } from "./touchInput";
-import { t } from "../lang";
+import { subscribeLang, t } from "../lang";
+
+// Gambar berita TV sesuai bahasa aktif: Indonesia atau Inggris.
+const tvNewsImagePath = () =>
+  t("/images/berita-meteor.png", "/images/berita-meteor-inggris.png");
 
 // Interact dari tombol sentuh React (HP): flag interactPressed
 
@@ -501,10 +510,9 @@ function drawDust(scene: Phaser.Scene, key: string): void {
   g.destroy();
 }
 
-// TV baru menyala setelah pemain keluar lewat pintu depan lalu masuk lagi.
-// Flag ini di luar instance scene supaya nilainya tidak hilang saat scene
-// dibuat ulang (scene.start menghancurkan lalu membuat ulang scene).
-let hasBeenOutside = false;
+// TV baru menyala setelah pemain memilih jawaban "mau jalan jalan" saat
+// ngobrol dengan Fathir di depan rumah (flag disimpan di progress.ts supaya
+// tidak hilang saat scene dibuat ulang).
 
 // Satu baris dialog: siapa bicara, teksnya, dan gambar yang tampil.
 type DialogLine = {
@@ -530,6 +538,10 @@ export default class FtrmanRoomScene extends Phaser.Scene {
   private keyD!: Phaser.Input.Keyboard.Key;
   private keyF!: Phaser.Input.Keyboard.Key;
   private keyShift!: Phaser.Input.Keyboard.Key;
+  // Gambar berita di layar TV + key teksturnya (beda per bahasa).
+  private tvNews?: Phaser.GameObjects.Image;
+  private tvNewsKey = "tv-berita-id";
+  private tvNewsUnsub?: () => void;
   private player!: Phaser.GameObjects.Sprite;
   private shadow!: Phaser.GameObjects.Image;
   private playerSheet = PLAYER_KEY_WALK_RIGHT;
@@ -569,8 +581,10 @@ export default class FtrmanRoomScene extends Phaser.Scene {
     this.load.image("samurai-poster-image", "/images/samurai.png");
     this.load.image("omen-poster-image", "/images/omen.png");
     this.load.image("boleh-poster-image", "/images/boleh.png");
-    // Siaran berita yang muncul di TV setelah pemain kembali ke kamar
-    this.load.image("tv-berita", "/images/berita-meteor.png");
+    // Siaran berita di TV: gambar bahasa Indonesia atau Inggris sesuai
+    // bahasa aktif (setting pemain, atau bahasa device kalau belum diubah).
+    this.tvNewsKey = t("tv-berita-id", "tv-berita-en");
+    this.load.image(this.tvNewsKey, tvNewsImagePath());
     // Potret karakter buat kotak dialog (bagian bawahnya dipotong pas dipasang)
     this.load.image("ftrman-action", "/images/FTRMAN-action.png");
     this.load.image("meme-prabowo", "/images/meme-prabowo.png");
@@ -729,13 +743,16 @@ export default class FtrmanRoomScene extends Phaser.Scene {
 
     // --- TV tembok: hitam saat awal, menyala setelah pemain balik dari luar ---
     this.add.image(TV_X, TV_Y, "wall-tv").setDepth(2);
-    if (hasBeenOutside) {
-      const berita = this.add
-        .image(TV_X, TV_Y - 2, "tv-berita")
-        .setDepth(3);
-      berita.setScale(
-        Math.min(TV_SCREEN_W / berita.width, TV_SCREEN_H / berita.height)
-      );
+    if (hasWalkTalked()) {
+      this.tvNews = this.add.image(TV_X, TV_Y - 2, this.tvNewsKey).setDepth(3);
+      this.fitTvNews();
+      // Bahasa diganti dari menu Setting selagi di kamar: ganti gambarnya juga.
+      this.tvNewsUnsub = subscribeLang(() => this.refreshTvNews());
+      this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+        this.tvNewsUnsub?.();
+        this.tvNewsUnsub = undefined;
+        this.tvNews = undefined;
+      });
       // Cahaya biru tipis dari layar TV
       this.add
         .image(TV_X, TV_Y, "glow")
@@ -783,6 +800,28 @@ export default class FtrmanRoomScene extends Phaser.Scene {
         .setVisible(false);
     };
 
+    // Hint khusus ngobrol dengan Jepri: ikon gelembung pesan + huruf "F"
+    // (sama seperti petunjuk Fathir di luar rumah).
+    const makeChatHint = (x: number, y: number) => {
+      drawChatBubble(this, "chat-bubble");
+      const badge = this.add
+                  .text(8, 0, "F", {
+            fontFamily: "monospace",
+          fontSize: "8px",
+          color: "#ffa52d",
+        })
+        .setOrigin(0, 0.5)
+        .setResolution(4);
+      badge.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+      return this.add
+        .container(x, y, [
+          this.add.image(0, 0, "chat-bubble").setScale(0.5),
+          badge,
+        ])
+        .setDepth(9)
+        .setVisible(false);
+    };
+
     this.interactables = [
       {
         x: FRAME_X,
@@ -810,13 +849,13 @@ export default class FtrmanRoomScene extends Phaser.Scene {
         x: BED_X + 18,
         radius: 30,
         hintY: FLOOR_Y - 62,
-        hint: makeHint(BED_X + 18, FLOOR_Y - 62),
+        hint: makeChatHint(BED_X + 18, FLOOR_Y - 62),
         action: () => this.showCatDialog(),
       },
     ];
 
     // TV cuma bisa dipakai kalau layarnya sudah menyala (setelah balik dari luar).
-    if (hasBeenOutside) {
+    if (hasWalkTalked()) {
       this.interactables.push({
         x: TV_X,
         radius: 34,
@@ -1008,6 +1047,35 @@ export default class FtrmanRoomScene extends Phaser.Scene {
       // supaya tidak nyangkut ke frame berikutnya.
       touchInput.interactPressed = false;
     }
+  }
+
+  // Skala gambar berita supaya pas dengan layar TV.
+  private fitTvNews(): void {
+    const news = this.tvNews;
+    if (!news) return;
+    news.setScale(
+      Math.min(TV_SCREEN_W / news.width, TV_SCREEN_H / news.height)
+    );
+  }
+
+  // Ganti gambar berita sesuai bahasa aktif (dipanggil saat bahasa diubah).
+  private refreshTvNews(): void {
+    if (!this.tvNews) return;
+    const key = t("tv-berita-id", "tv-berita-en");
+    if (key === this.tvNews.texture.key) return;
+    const apply = () => {
+      if (!this.tvNews || !this.tvNews.active) return;
+      this.tvNews.setTexture(key);
+      this.fitTvNews();
+    };
+    if (this.textures.exists(key)) {
+      apply();
+      return;
+    }
+    // Belum pernah dimuat: ambil gambar bahasa itu dulu, baru pasang.
+    this.load.image(key, tvNewsImagePath());
+    this.load.once(`filecomplete-image-${key}`, apply);
+    this.load.start();
   }
 
   // Dialog setelah popup TV ditutup: kotak besar + gambar karakter.
@@ -1212,8 +1280,6 @@ export default class FtrmanRoomScene extends Phaser.Scene {
   private goToHouse(): void {
     if (this.leaving) return;
     this.leaving = true;
-    // Begitu keluar rumah, TV di kamar nyala saat pemain balik lagi.
-    hasBeenOutside = true;
     this.cameras.main.fadeOut(220, 0, 0, 0);
     this.cameras.main.once(
       Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE,

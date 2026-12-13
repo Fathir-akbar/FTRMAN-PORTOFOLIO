@@ -9,7 +9,14 @@
 // tekan F untuk pindah halaman.
 
 import Phaser from "phaser";
-import { hasSeenMeteorNews } from "./progress";
+import {
+  hasFathirNewsTalked,
+  hasFathirTripAccepted,
+  hasSeenMeteorNews,
+  markFathirNewsTalked,
+  markFathirTripAccepted,
+  markWalkTalked,
+} from "./progress";
 import { touchInput } from "./touchInput";
 import { t } from "../lang";
 
@@ -79,6 +86,50 @@ export type BusStop = {
   storyOptions?: BusOption[];
 };
 
+// Potret dialog: ambil bagian atas gambar Fathir saja (kepala sampai dada,
+// logo sekolah kelihatan) lalu jadikan tekstur sendiri.
+function buildFathirPortrait(scene: Phaser.Scene): void {
+  if (scene.textures.exists("fathir-portrait")) return;
+  const src = scene.textures
+    .get("fathir-npc")
+    .getSourceImage() as HTMLImageElement;
+  const cropH = Math.min(150, src.height);
+  const canvas = document.createElement("canvas");
+  canvas.width = src.width;
+  canvas.height = cropH;
+  const ctx = canvas.getContext("2d")!;
+  ctx.drawImage(src, 0, 0, src.width, cropH, 0, 0, src.width, cropH);
+  scene.textures
+    .addCanvas("fathir-portrait", canvas)
+    ?.setFilter(Phaser.Textures.FilterMode.LINEAR);
+}
+
+// Ikon gelembung obrolan (logo pesan) untuk petunjuk ngobrol di samping
+// Fathir. Digambar sendiri supaya tidak perlu file gambar baru.
+export function drawChatBubble(scene: Phaser.Scene, key: string): void {
+  if (scene.textures.exists(key)) return;
+  const g = scene.add.graphics();
+  g.setVisible(false);
+  // Badan gelembung.
+  g.fillStyle(0x0b1220, 0.92);
+  g.fillRoundedRect(0, 0, 26, 20, 6);
+  g.lineStyle(2, 0xffffff, 1);
+  g.strokeRoundedRect(1, 1, 24, 18, 6);
+  // Ekor gelembung di kiri bawah (mengarah ke Fathir).
+  g.fillStyle(0x0b1220, 0.92);
+  g.fillTriangle(5, 18, 13, 18, 4, 26);
+  g.lineStyle(2, 0xffffff, 1);
+  g.lineBetween(5, 19, 4, 26);
+  g.lineBetween(4, 26, 12, 18);
+  // Tiga titik isi pesan.
+  g.fillStyle(0xffffff, 1);
+  g.fillCircle(9, 10, 1.6);
+  g.fillCircle(13, 10, 1.6);
+  g.fillCircle(17, 10, 1.6);
+  g.generateTexture(key, 28, 28);
+  g.destroy();
+}
+
 // Tombol/petunjuk/menu bis tetap di posisi awal ini, tidak ikut bergeser
 // saat gambar bis dimundurkan (bus.x). Kecuali disebut lain, bus.x = 0 saja.
 const BUS_INTERACT_X = 60;
@@ -96,6 +147,293 @@ export type OutdoorPlace = {
   bus?: BusStop;
   /** Pintu yang bisa dipakai masuk (opsional). */
   door?: DoorStop;
+  /** NPC yang bisa diajak ngobrol (opsional). */
+  npc?: NpcFriend;
+};
+
+// NPC tetap (tidak jalan) yang bisa diajak ngobrol. Gambar Fathir-npc.png
+// dipakai utuh untuk badannya; potret dialog diambil bagian atas saja
+// (kepala sampai dada, logo sekolah kelihatan).
+export type NpcFriend = {
+  x: number;
+  name: string;
+  /** Geser naik/turun dari garis tanah (negatif = lebih ke atas/jauh). */
+  y?: number;
+  /** Skala gambar; makin kecil makin terlihat jauh. */
+  scale?: number;
+};
+
+// Tinggi Fathir di layar. Gambar asli 142x327; badannya dari y=14 sampai
+// y=317, jadi skala 0.26 membuat tingginya ±79 px, sepadan dengan pemain.
+const FATHIR_SCALE = 0.26;
+
+type ChatChoice = { text: string; textEn: string; next: string };
+
+type ChatNode = {
+  speaker: "fathir" | "kamu";
+  text: string;
+  textEn: string;
+  /** Baris berikutnya; kosong = percakapan selesai. */
+  next?: string;
+  /** Pilihan jawaban; kalau ada, pemain memilih dulu. */
+  choices?: ChatChoice[];
+};
+
+// Isi obrolan dengan Fathir (sementara).
+const FATHIR_CHAT: Record<string, ChatNode> = {
+  start: {
+    speaker: "fathir",
+    text: "loh mau ke mana?",
+    textEn: "oh, where are you going?",
+    choices: [
+      {
+        text: "mau melihat website kamu",
+        textEn: "I want to see your website",
+        next: "web0",
+      },
+      {
+        text: "mau jalan jalan",
+        textEn: "just going for a walk",
+        next: "walk0",
+      },
+    ],
+  },
+  // Jawaban pilihan ikut tampil sebagai baris pemain (seperti "ok" /
+  // "nanti saja"), baru Fathir membalas.
+  web0: {
+    speaker: "kamu",
+    text: "mau melihat website kamu",
+    textEn: "I want to see your website",
+    next: "web1",
+  },
+  walk0: {
+    speaker: "kamu",
+    text: "mau jalan jalan",
+    textEn: "just going for a walk",
+    next: "walk1",
+  },
+  web1: {
+    speaker: "fathir",
+    text: "oh salken aku fathir",
+    textEn: "oh, nice to meet you, I am Fathir",
+    next: "web2",
+  },
+  web2: {
+    speaker: "kamu",
+    text: "hi",
+    textEn: "hi",
+  },
+  walk1: {
+    speaker: "fathir",
+    text: "ohh...",
+    textEn: "ohh...",
+    next: "walk2",
+  },
+  walk2: {
+    speaker: "fathir",
+    text: "kamu udh lihat berita tv di rumah blum?",
+    textEn: "have you seen the TV news at home?",
+    next: "walk3",
+  },
+  walk3: {
+    speaker: "fathir",
+    text: "ada berita baru, coba saja lihat ",
+    textEn: "there is new news, take a look ",
+    choices: [
+      { text: "ok", textEn: "ok", next: "ok1" },
+      { text: "nanti saja", textEn: "maybe later", next: "later1" },
+    ],
+  },
+  ok1: {
+    speaker: "kamu",
+    text: "ok",
+    textEn: "ok",
+  },
+  later1: {
+    speaker: "kamu",
+    text: "nanti saja",
+    textEn: "maybe later",
+    next: "later2",
+  },
+  later2: {
+    speaker: "fathir",
+    text: "ok",
+    textEn: "ok",
+  },
+
+  // --- Sapaan otomatis setelah berita TV ditonton -------------------------
+  // Begitu pemain keluar rumah, Fathir langsung membuka percakapan ini.
+  // Node yang sama dipakai lagi kalau pemain menolak: Fathir bertanya ulang.
+  news0: {
+    speaker: "fathir",
+    text: "kamu sudah melihat beritanya kan?",
+    textEn: "you have seen the news, right?",
+    next: "news1",
+  },
+  news1: {
+    speaker: "fathir",
+    text: "apakah kamu mau melihatnya?",
+    textEn: "do you want to see it?",
+    choices: [
+      { text: "ayo!", textEn: "let's go!", next: "newsAyo0" },
+      { text: "gak dulu deh", textEn: "not right now", next: "newsNo0" },
+    ],
+  },
+  newsAyo0: {
+    speaker: "kamu",
+    text: "ayo!",
+    textEn: "let's go!",
+    next: "newsAyo1",
+  },
+  newsAyo1: {
+    speaker: "fathir",
+    text: "kalau begitu ayo!",
+    textEn: "then let's go!",
+    next: "newsAyo2",
+  },
+  newsAyo2: {
+    speaker: "fathir",
+    text: "kalau begitu ayo naik bis ke malang!",
+    textEn: "then let's take the bus to malang!",
+    next: "newsAyo3",
+  },
+  newsAyo3: {
+    speaker: "fathir",
+    text: "lumayan, di malang pemandangannya bagus",
+    textEn: "it is worth it, malang has great views",
+    next: "newsAyo4",
+  },
+  newsAyo4: {
+    speaker: "kamu",
+    text: "AYO!",
+    textEn: "LET'S GO!",
+  },
+  newsNo0: {
+    speaker: "kamu",
+    text: "gak dulu deh",
+    textEn: "not right now",
+    next: "newsNo1",
+  },
+  newsNo1: {
+    speaker: "fathir",
+    text: "oh...",
+    textEn: "oh...",
+    next: "newsNo2",
+  },
+  newsNo2: {
+    speaker: "fathir",
+    text: "ok",
+    textEn: "ok",
+  },
+
+  // --- Sapaan setelah percakapan berita selesai ---------------------------
+  // Pilihan sama, tapi balasan Fathir berbeda karena ia sudah menjelaskan.
+  // Ajakannya sendiri baru muncul saat pemain memilih "mau jalan jalan".
+  help: {
+    speaker: "fathir",
+    text: "ada yang bisa saya bantu?",
+    textEn: "can I help you?",
+    choices: [
+      {
+        text: "mau melihat website kamu",
+        textEn: "I want to see your website",
+        next: "web0b",
+      },
+      {
+        text: "mau jalan jalan",
+        textEn: "just going for a walk",
+        next: "walk0b",
+      },
+    ],
+  },
+  web0b: {
+    speaker: "kamu",
+    text: "mau melihat website kamu",
+    textEn: "I want to see your website",
+    next: "web1b",
+  },
+  web1b: {
+    speaker: "fathir",
+    text: "oh, yang tadi itu ya",
+    textEn: "oh, the one from earlier",
+    next: "web2b",
+  },
+  web2b: {
+    speaker: "fathir",
+    text: "silahkan, masih sama kok",
+    textEn: "go ahead, it is still the same",
+    next: "web3b",
+  },
+  web3b: {
+    speaker: "kamu",
+    text: "ok makasih",
+    textEn: "ok, thanks",
+  },
+  walk0b: {
+    speaker: "kamu",
+    text: "mau jalan jalan",
+    textEn: "just going for a walk",
+    next: "walk1b",
+  },
+  walk1b: {
+    speaker: "fathir",
+    text: "oh, jalan jalan lagi?",
+    textEn: "oh, walking again?",
+    // Lanjutannya dipilih di resolveChatNext: kalau pemain sudah menerima
+    // ajakan, Fathir menyarankan naik bis; kalau belum, ia menawarkannya.
+  },
+  walk2b: {
+    speaker: "fathir",
+    text: "kalau mau ke malang, naik bis saja",
+    textEn: "if you want to go to malang, just take the bus",
+    next: "walk3b",
+  },
+  walk3b: {
+    speaker: "kamu",
+    text: "siap!",
+    textEn: "got it!",
+  },
+
+  // --- Fathir menawarkan bis ke malang ------------------------------------
+  // Muncul setelah pemain memilih "mau jalan jalan" tapi belum menerima
+  // ajakan. Pemain yang memutuskan dulu, baru rute bis terbuka.
+  busAsk0: {
+    speaker: "fathir",
+    text: "mau naik bis ke malang?",
+    textEn: "want to take the bus to malang?",
+    choices: [
+      { text: "ayo!", textEn: "let's go!", next: "busAyo0" },
+      { text: "gak dulu deh", textEn: "not right now", next: "busNo0" },
+    ],
+  },
+  busAyo0: {
+    speaker: "kamu",
+    text: "ayo!",
+    textEn: "let's go!",
+    next: "busAyo1",
+  },
+  busAyo1: {
+    speaker: "fathir",
+    text: "sip, nanti kita naik bis ke malang",
+    textEn: "cool, we will take the bus to malang later",
+    next: "busAyo2",
+  },
+  busAyo2: {
+    speaker: "kamu",
+    text: "AYO!",
+    textEn: "LET'S GO!",
+  },
+  busNo0: {
+    speaker: "kamu",
+    text: "gak dulu deh",
+    textEn: "not right now",
+    next: "busNo1",
+  },
+  busNo1: {
+    speaker: "fathir",
+    text: "oh... ok",
+    textEn: "oh... ok",
+  },
 };
 
 export const HOUSE_PLACE: OutdoorPlace = {
@@ -105,6 +443,10 @@ export const HOUSE_PLACE: OutdoorPlace = {
   groundRatio: 0.785,
   // Spawn di depan pintu rumah (pemain keluar lewat pintu kamar).
   startX: 464,
+  // Fathir berdiri di depan sisi kanan rumah (di layar tampil di kiri
+  // rumah), dinaikkan sedikit supaya terlihat lebih jauh ke ujung jalan.
+  // Skala 0.265 -> tinggi ±80 px, sepadan dengan karakter pemain (±79 px).
+  npc: { x: 380, name: "Fathir", y: -20, scale: 0.265 },
     left: { label: "bis", labelEn: "bus" },
   right: { label: "sawah", labelEn: "rice field", arrow: "▼", targetScene: "Sawah" },
   // Pintu depan: masuk lagi ke kamar.
@@ -168,6 +510,14 @@ function smooth<T extends Phaser.GameObjects.Text>(text: T): T {
   return text;
 }
 
+// Teks UI kecil (pilihan jawaban, petunjuk tombol): resolusi tinggi +
+// filter LINEAR, jadi tidak terlihat kotak-kotak walau game pixelArt.
+function crisp<T extends Phaser.GameObjects.Text>(text: T): T {
+  text.setResolution(8);
+  text.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+  return text;
+}
+
 // Teks khusus menu bis: stroke kecil dan background bersih, font relatif
 // besar dengan resolusi tinggi agar garis kecil tetap terbaca.
 function menuTextStyle(size: number, strokeThickness = 2): Phaser.Types.GameObjects.Text.TextStyle {
@@ -217,6 +567,21 @@ export default class OutdoorScene extends Phaser.Scene {
   private leaving = false;
   // Posisi spawn yang diminta scene sebelumnya (misal balik dari Sawah).
   private spawnX?: number;
+  // NPC tetap di depan rumah + petunjuk ngobrol di atas kepalanya.
+  private friend?: Phaser.GameObjects.Image;
+  private friendPrompt?: Phaser.GameObjects.Container;
+  // Kotak dialog dan pilihan jawaban.
+  private dialog?: Phaser.GameObjects.Container;
+  private dialogOpen = false;
+  private dialogNodeId = "start";
+  private dialogChoiceIndex = 0;
+  private dialogChoiceRows: Phaser.GameObjects.Text[] = [];
+  private dialogChoiceCursor?: Phaser.GameObjects.Text;
+  private dialogOpenedAt = 0;
+  private interactBlockedUntil = 0;
+  // Obrolan yang sedang berjalan adalah sapaan berita (ditandai selesai
+  // begitu kotak dialognya ditutup).
+  private pendingNewsTalk = false;
 
   constructor(place: OutdoorPlace) {
     super(place.key);
@@ -234,6 +599,15 @@ export default class OutdoorScene extends Phaser.Scene {
     if (this.place.bus && !this.textures.exists("bus-sprite")) {
       this.load.image("bus-sprite", "/images/bus1.png?v=2");
     }
+    if (this.place.npc) {
+      if (!this.textures.exists("fathir-npc")) {
+        this.load.image("fathir-npc", "/images/Fathir-npc.png");
+      }
+      // Foto FTRMAN untuk balasan pemain (sama dengan dialog Jepri).
+      if (!this.textures.exists("ftrman-action")) {
+        this.load.image("ftrman-action", "/images/FTRMAN-action.png");
+      }
+    }
     for (const key of PLAYER_SHEETS) {
       if (!this.textures.exists(key)) {
         this.load.spritesheet(key, `/images/${key}.png`, {
@@ -247,6 +621,11 @@ export default class OutdoorScene extends Phaser.Scene {
   create(): void {
     this.leaving = false;
     this.lastPuffAt = 0;
+    this.dialogOpen = false;
+    this.pendingNewsTalk = false;
+    this.dialog = undefined;
+    this.dialogChoiceRows = [];
+    this.dialogChoiceCursor = undefined;
     this.menuOpen = false;
     this.menuIndex = 0;
     this.menuRows = [];
@@ -387,6 +766,69 @@ export default class OutdoorScene extends Phaser.Scene {
         .setVisible(false);
     }
 
+    // --- Fathir berdiri di depan rumah ---
+    if (this.place.npc) {
+      const friend = this.place.npc;
+      const friendScale = friend.scale ?? FATHIR_SCALE;
+      // Gambar Fathir punya ±10 px kosong di bawah telapak kaki; geser turun
+      // sedikit supaya kakinya benar-benar menyentuh tanah.
+      const feetY = this.groundY + (friend.y ?? 0) + 10 * friendScale;
+      buildFathirPortrait(this);
+      this.add
+        .image(friend.x, feetY, "outdoor-shadow")
+        .setOrigin(0.5, 0.5)
+        .setDepth(5)
+        .setScale(1.1, 1);
+      this.friend = this.add
+        .image(friend.x, feetY, "fathir-npc")
+        .setOrigin(0.5, 1)
+        // Di bawah pemain (depth 6) supaya pemain yang lewat selalu di depan.
+        .setDepth(5.4)
+        .setScale(friendScale);
+      this.friend.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+      // Nama kecil tepat di atas kepala, sama seperti nama "jepri" di kamar.
+      // y=14 di gambar asli = ujung rambut, jadi label ditaruh sedikit di atasnya.
+      const nameY = feetY - this.friend.displayHeight + 14 * friendScale - 3;
+      smooth(
+        this.add
+          .text(friend.x, nameY, friend.name, textStyle(13, 3))
+          .setOrigin(0.5, 1)
+          .setDepth(5.4)
+      );
+      // Petunjuk ngobrol: ikon gelembung pesan + huruf "F", di samping
+      // badan Fathir (tidak menutupi namanya).
+      drawChatBubble(this, "chat-bubble");
+      const keyBadge = crisp(
+        this.add
+          .text(16, 0, "F", {
+            fontFamily: "Arial, Helvetica, sans-serif",
+            fontStyle: "bold",
+            fontSize: "15px",
+            color: "#ffa52d",
+            stroke: "#0b1220",
+            strokeThickness: 3,
+          })
+          .setOrigin(0, 0.5)
+      );
+      this.friendPrompt = this.add
+        .container(friend.x + 24, feetY - 64, [
+          this.add.image(0, 0, "chat-bubble").setOrigin(0.5, 0.5),
+          keyBadge,
+        ])
+        .setDepth(10)
+        .setVisible(false);
+
+      // Berita TV sudah ditonton tapi Fathir belum membahasnya: begitu pemain
+      // keluar rumah, Fathir langsung membuka percakapan (tanpa tekan F).
+      // Jeda kecil supaya fade-in scene selesai dulu.
+      if (hasSeenMeteorNews() && !hasFathirNewsTalked()) {
+        this.time.delayedCall(420, () => {
+          if (!this.scene.isActive()) return;
+          this.openChat("news0");
+        });
+      }
+    }
+
     // --- Kamera jauh, ikut horizontal ---
     const cam = this.cameras.main;
     cam.setBounds(0, 0, worldW, worldH);
@@ -395,6 +837,300 @@ export default class OutdoorScene extends Phaser.Scene {
     cam.startFollow(this.player, true, 0.12, 0);
     cam.centerOn(this.player.x, worldH / 2);
     cam.fadeIn(320, 0, 0, 0);
+  }
+
+  // --- Obrolan dengan Fathir ---
+  // startId dipakai sapaan otomatis; tanpa itu, sapaan dipilih dari progres:
+  // "help" kalau percakapan berita sudah lewat, "start" kalau belum.
+  private openChat(startId?: string): void {
+    if (this.dialogOpen || this.time.now < this.interactBlockedUntil) return;
+    const start = startId ?? this.defaultChatStart();
+    this.dialogOpen = true;
+    this.pendingNewsTalk = start === "news0";
+    this.player.stop();
+    this.player.setTexture(this.playerSheet, 0);
+    this.friendPrompt?.setVisible(false);
+    this.showChatNode(start);
+  }
+
+  // Sapaan awal obrolan manual (tanpa startId dari ajakan otomatis).
+  private defaultChatStart(): string {
+    return hasFathirNewsTalked() ? "help" : "start";
+  }
+
+  // Gambar satu baris obrolan (kotak di bawah) plus pilihan jawaban kalau ada.
+  private showChatNode(id: string): void {
+    const node = FATHIR_CHAT[id];
+    if (!node) {
+      this.closeChat();
+      return;
+    }
+    // Pilihan "mau jalan jalan" sudah diambil -> berita TV kamar menyala.
+    if (id === "walk0" || id === "walk0b") markWalkTalked();
+    // Pemain memilih "ayo!": rute bis ke malang terbuka setelah ini.
+    if (id === "newsAyo0" || id === "busAyo0") markFathirTripAccepted();
+    this.dialogNodeId = id;
+    this.dialogChoiceIndex = 0;
+    this.dialogChoiceRows = [];
+    this.dialogChoiceCursor = undefined;
+    this.dialog?.destroy();
+    this.dialog = undefined;
+
+    const view = this.cameras.main.worldView;
+    const boxW = Math.min(view.width - 40, 620);
+    const boxH = 66;
+    const boxX = view.centerX - boxW / 2;
+    const boxY = view.bottom - boxH - 18;
+    // Potret menempel di tepi atas kiri kotak dialog (sama seperti dialog
+    // kucing Jepri di kamar).
+    const portraitH = 110;
+    const items: Phaser.GameObjects.GameObject[] = [];
+
+    // Area klik layar penuh (paling bawah): klik = lanjut / tutup.
+    const screenHit = this.add
+      .zone(view.centerX, view.centerY, view.width, view.height)
+      .setInteractive();
+    screenHit.on("pointerdown", () => this.advanceChat());
+    items.push(screenHit);
+
+    // Panel hitam + garis putih, sama seperti kotak dialog di kamar.
+    const panel = this.add.graphics();
+    panel.fillStyle(0x000000, 0.9);
+    panel.fillRect(boxX, boxY, boxW, boxH);
+    panel.lineStyle(2, 0xffffff, 1);
+    panel.strokeRect(boxX + 1, boxY + 1, boxW - 2, boxH - 2);
+    items.push(panel);
+
+    // Setiap pembicara punya gambar: Fathir potret kepala-dada, FTRMAN
+    // memakai foto FTRMAN-action.png (sama seperti dialog Jepri).
+    const isFathir = node.speaker === "fathir";
+    const portraitKey = isFathir ? "fathir-portrait" : "ftrman-action";
+    const portraitSrc = this.textures
+      .get(portraitKey)
+      .getSourceImage() as HTMLImageElement;
+    const portraitW = Math.round(portraitH * (portraitSrc.width / portraitSrc.height));
+    const portrait = this.add
+      .image(boxX + 8, boxY + 2, portraitKey)
+      .setOrigin(0, 1);
+    portrait.setDisplaySize(portraitW, portraitH);
+    portrait.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+    items.push(portrait);
+    const nameX = boxX + 8 + portraitW + 6;
+
+    // Nama kecil persis di samping gambar, di tepi atas kotak.
+    items.push(
+      smooth(
+        this.add
+          .text(
+            nameX,
+            boxY - 2,
+            isFathir ? this.place.npc!.name : "FTRMAN",
+            {
+              fontFamily: "Arial, Helvetica, sans-serif",
+              fontStyle: "bold",
+              fontSize: "15px",
+              color: "#ffffff",
+              shadow: {
+                offsetX: 1,
+                offsetY: 1,
+                color: "#000000",
+                blur: 2,
+                fill: true,
+              },
+            }
+          )
+          .setOrigin(0, 1)
+      )
+    );
+    // Isi dialog di dalam kotak, selebar kotak.
+    items.push(
+      smooth(
+        this.add.text(boxX + 12, boxY + 14, t(node.text, node.textEn), {
+          fontFamily: "Arial, Helvetica, sans-serif",
+          fontSize: "17px",
+          color: "#ffffff",
+          wordWrap: { width: boxW - 26 },
+        })
+      )
+    );
+
+    if (node.choices?.length) {
+      // Panel pilihan jawaban: kecil, di kanan atas kotak dialog.
+      const rowH = 28;
+      const choiceW = Math.min(view.width - 80, 260);
+      const choiceH = node.choices.length * rowH + 24;
+      const choiceX = boxX + boxW - choiceW - 4;
+      const choiceY = Math.max(view.top + 8, boxY - choiceH - 8);
+      const choicePanel = this.add.graphics();
+      choicePanel.fillStyle(0x0b1220, 0.92);
+      choicePanel.fillRect(choiceX, choiceY, choiceW, choiceH);
+      choicePanel.lineStyle(2, 0xffd08a, 0.9);
+      choicePanel.strokeRect(choiceX + 1, choiceY + 1, choiceW - 2, choiceH - 2);
+      items.push(choicePanel);
+
+      const firstY = choiceY + 8 + rowH / 2;
+      this.dialogChoiceRows = node.choices.map((choice, i) => {
+        const row = crisp(
+          this.add
+            .text(choiceX + 20, firstY + i * rowH, t(choice.text, choice.textEn), {
+              fontFamily: "Arial, Helvetica, sans-serif",
+              fontStyle: "bold",
+              fontSize: "16px",
+              color: "#ffffff",
+            })
+            .setOrigin(0, 0.5)
+        );
+        const hit = this.add
+          .rectangle(choiceX + 8, firstY + i * rowH, choiceW - 16, rowH, 0xffffff, 0)
+          .setOrigin(0, 0.5)
+          .setInteractive({ useHandCursor: true });
+        hit.on("pointerdown", () => {
+          this.dialogChoiceIndex = i;
+          this.confirmChatChoice();
+        });
+        items.push(hit);
+        items.push(row);
+        return row;
+      });
+      this.dialogChoiceCursor = crisp(
+        this.add
+          .text(choiceX + 8, firstY, "\u25b6", {
+            fontFamily: "Arial, Helvetica, sans-serif",
+            fontSize: "11px",
+            color: "#ffd08a",
+          })
+          .setOrigin(0, 0.5)
+      );
+      items.push(this.dialogChoiceCursor);
+      items.push(
+        crisp(
+          this.add
+            .text(
+              choiceX + choiceW - 6,
+              choiceY + choiceH - 3,
+              t("[W/S] pilih \u00b7 [F] ok", "[W/S] choose \u00b7 [F] ok"),
+              {
+                fontFamily: "Arial, Helvetica, sans-serif",
+                fontStyle: "bold",
+                fontSize: "11px",
+                color: "#d5deea",
+              }
+            )
+            .setOrigin(1, 1)
+        )
+      );
+    } else {
+      // Panah lanjut di kanan bawah kotak.
+      const hint = crisp(
+        this.add
+          .text(boxX + boxW - 12, boxY + boxH - 8, "\u25bc", {
+            fontFamily: "Arial, Helvetica, sans-serif",
+            fontSize: "11px",
+            color: "#ffffff",
+          })
+          .setOrigin(1, 1)
+      );
+      this.tweens.add({
+        targets: hint,
+        alpha: 0.35,
+        duration: 420,
+        yoyo: true,
+        repeat: -1,
+      });
+      items.push(hint);
+    }
+
+    this.dialog = this.add.container(0, 0, items).setDepth(20);
+    this.dialogOpenedAt = this.time.now;
+    this.refreshChatChoices();
+  }
+
+  private refreshChatChoices(): void {
+    this.dialogChoiceRows.forEach((row, i) => {
+      row.setColor(i === this.dialogChoiceIndex ? "#ffffff" : "#b8c2cf");
+    });
+    const active = this.dialogChoiceRows[this.dialogChoiceIndex];
+    if (this.dialogChoiceCursor && active) this.dialogChoiceCursor.y = active.y;
+  }
+
+  // Lanjut ke baris berikutnya / tutup. Diabaikan kalau sedang memilih.
+  private advanceChat(): void {
+    const node = FATHIR_CHAT[this.dialogNodeId];
+    if (!node || node.choices?.length) return;
+    if (this.time.now - this.dialogOpenedAt < 200) return;
+    const next = this.resolveChatNext(this.dialogNodeId);
+    if (next) this.showChatNode(next);
+    else this.closeChat();
+  }
+
+  // Lanjutan sebuah node. Sebagian node bercabang menurut progres, mis.
+  // Fathir baru menyarankan bis kalau pemain sudah menerima ajakannya.
+  private resolveChatNext(id: string): string | undefined {
+    if (id === "walk1b") {
+      return hasFathirTripAccepted() ? "walk2b" : "busAsk0";
+    }
+    return FATHIR_CHAT[id]?.next;
+  }
+
+  private confirmChatChoice(): void {
+    const node = FATHIR_CHAT[this.dialogNodeId];
+    const choice = node?.choices?.[this.dialogChoiceIndex];
+    if (!choice) return;
+    this.showChatNode(choice.next);
+  }
+
+  private updateChat(): void {
+    const node = FATHIR_CHAT[this.dialogNodeId];
+    if (!node) {
+      this.closeChat();
+      return;
+    }
+    const choices = node.choices;
+    if (choices?.length) {
+      const up =
+        Phaser.Input.Keyboard.JustDown(this.keyUp) ||
+        Phaser.Input.Keyboard.JustDown(this.keyW);
+      const down =
+        Phaser.Input.Keyboard.JustDown(this.keyDown) ||
+        Phaser.Input.Keyboard.JustDown(this.keyS);
+      if (up || down) {
+        this.dialogChoiceIndex =
+          (this.dialogChoiceIndex + (down ? 1 : -1) + choices.length) %
+          choices.length;
+        this.refreshChatChoices();
+      }
+      if (
+        Phaser.Input.Keyboard.JustDown(this.keyF) ||
+        touchInput.interactPressed
+      ) {
+        touchInput.interactPressed = false;
+        this.confirmChatChoice();
+      }
+      return;
+    }
+    if (
+      Phaser.Input.Keyboard.JustDown(this.keyF) ||
+      touchInput.interactPressed
+    ) {
+      touchInput.interactPressed = false;
+      this.advanceChat();
+    }
+  }
+
+  private closeChat(): void {
+    this.dialog?.destroy();
+    this.dialog = undefined;
+    this.dialogChoiceRows = [];
+    this.dialogChoiceCursor = undefined;
+    this.dialogOpen = false;
+    // Percakapan berita selesai (diterima atau ditolak): ajakan otomatis
+    // tidak diulang lagi saat pemain keluar rumah.
+    if (this.pendingNewsTalk) {
+      this.pendingNewsTalk = false;
+      markFathirNewsTalked();
+    }
+    // Jangan langsung buka lagi kalau tombol F masih tertekan.
+    this.interactBlockedUntil = this.time.now + 400;
   }
 
   // Tulisan tepi + kepala panah + petunjuk [F].
@@ -442,6 +1178,12 @@ export default class OutdoorScene extends Phaser.Scene {
 
   update(_time: number, delta: number): void {
     if (this.leaving) return;
+
+    // --- Dialog Fathir terbuka: pemain berhenti, input untuk dialog saja ---
+    if (this.dialogOpen) {
+      this.updateChat();
+      return;
+    }
 
     // --- Menu bis sedang terbuka: pemain berhenti, input untuk menu saja ---
     if (this.menuOpen) {
@@ -546,6 +1288,8 @@ export default class OutdoorScene extends Phaser.Scene {
     const nearBus = !!bus && Math.abs(this.player.x - BUS_INTERACT_X) <= 110;
     const door = this.place.door;
     const nearDoor = !!door && Math.abs(this.player.x - door.x) <= 44;
+    const friend = this.place.npc;
+    const nearFriend = !!friend && Math.abs(this.player.x - friend.x) <= 46;
     // Kalau ada bis, petunjuk kiri diganti petunjuk bis.
     this.leftPrompt.setVisible(nearLeft && !bus);
     this.rightPrompt.setVisible(nearRight);
@@ -553,6 +1297,7 @@ export default class OutdoorScene extends Phaser.Scene {
     if (nearRight) this.rightPrompt.y = this.groundY - 130 + this.bob();
     if (bus) this.busPrompt.setVisible(nearBus && !nearDoor);
     this.doorPrompt?.setVisible(nearDoor);
+    this.friendPrompt?.setVisible(nearFriend && !nearDoor);
 
     if (
       Phaser.Input.Keyboard.JustDown(this.keyF) ||
@@ -561,6 +1306,10 @@ export default class OutdoorScene extends Phaser.Scene {
       touchInput.interactPressed = false;
       if (nearDoor && door) {
         this.goTo(door.targetScene, door.spawnX);
+        return;
+      }
+      if (nearFriend && this.time.now >= this.interactBlockedUntil) {
+        this.openChat();
         return;
       }
       if (nearBus) {
@@ -602,9 +1351,10 @@ export default class OutdoorScene extends Phaser.Scene {
     this.menuRows = [];
     this.menuHits = [];
     this.menuBackdrop = undefined;
-    // Rute cerita cuma muncul kalau berita hujan meteor sudah ditonton.
+    // Rute cerita cuma muncul setelah pemain menjawab "ayo!" ke ajakan
+    // Fathir. Kalau pemain menolak, rute ini belum ada di menu bis.
     this.menuOptions = [
-      ...(hasSeenMeteorNews()
+      ...(hasFathirTripAccepted()
         ? [...bus.options, ...(bus.storyOptions ?? [])]
         : bus.options),
       { label: t("tidak jadi", "cancel"), cancel: true },
@@ -659,13 +1409,15 @@ export default class OutdoorScene extends Phaser.Scene {
     );
     items.push(this.menuCursor);
 
-    this.menuHint = smooth(
+    // Teks petunjuk dibuat 15 px + resolusi tinggi: ukuran 13 px terlalu
+    // kecil setelah zoom kamera 0,8, jadi huruf "s" terbaca seperti "g".
+    this.menuHint = crisp(
       this.add
         .text(
           0,
           h / 2 - 15,
                     t("[W/S] pilih \u00b7 [F] ok", "[W/S] choose \u00b7 [F] ok"),
-          menuTextStyle(13, 2)
+          menuTextStyle(15, 2)
         )
         .setOrigin(0.5, 0.5)
         .setColor("#c9d4e2")
@@ -714,7 +1466,10 @@ export default class OutdoorScene extends Phaser.Scene {
     this.menuOpen = false;
     this.game.events.emit("ftrman:bus-menu", false);
     this.menu?.setVisible(false);
-    this.menuHint.setText(t("[W/S] pilih \u00b7 [F] ok", "[W/S] choose \u00b7 [F] ok"));
+    this.menuHint
+      .setText(t("[W/S] pilih \u00b7 [F] ok", "[W/S] choose \u00b7 [F] ok"))
+      .setColor("#c9d4e2")
+      .setFontSize(15);
   }
 
   private refreshMenuSelection(): void {
@@ -789,8 +1544,12 @@ export default class OutdoorScene extends Phaser.Scene {
       this.closeMenu();
       this.goTo(opt.targetScene);
     } else {
-      // Dummy: rute belum ada.
-      this.menuHint.setText(t("coming soon", "coming soon"));
+      // Dummy: rute belum ada. Teks sengaja lebih besar dari petunjuk tombol
+      // supaya kata "soon" tetap jelas.
+      this.menuHint
+        .setText(t("coming soon", "coming soon"))
+        .setColor("#ffd08a")
+        .setFontSize(18);
     }
   }
 

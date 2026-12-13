@@ -52,6 +52,15 @@ function getLang(): Lang {
   return raw.startsWith("en") ? "en" : raw.startsWith("id") || raw.startsWith("in") ? "id" : "en";
 }
 
+// Ikuti perubahan bahasa dari kode non-React (mis. scene Phaser yang perlu
+// ganti gambar saat pemain mengubah bahasa di menu Setting).
+export function subscribeLang(onChange: () => void): () => void {
+  listeners.add(onChange);
+  return () => {
+    listeners.delete(onChange);
+  };
+}
+
 export function t(idText: string, enText: string): string {
   return getLang() === "en" ? enText : idText;
 }

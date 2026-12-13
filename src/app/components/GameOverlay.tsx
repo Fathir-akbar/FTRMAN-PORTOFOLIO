@@ -722,7 +722,11 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
               <span className="game-close-label">{tt(lang, "Tutup TV", "Close TV")}</span>
             </button>
             <Image
-              src="/images/berita-meteor.png"
+              src={tt(
+                lang,
+                "/images/berita-meteor.png",
+                "/images/berita-meteor-inggris.png"
+              )}
               alt={tt(lang, "Siaran berita hujan meteor", "Meteor shower news broadcast")}
               width={1672}
               height={941}
