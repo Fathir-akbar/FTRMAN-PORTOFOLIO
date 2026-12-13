@@ -24,6 +24,8 @@ import OutdoorScene, {
   drawChatBubble,
 } from "./OutdoorScene";
 import CityScene from "./CityScene";
+import SchoolScene from "./SchoolScene";
+import LorongScene from "./LorongScene";
 import { hasWalkTalked, markMeteorNewsSeen } from "./progress";
 import { touchInput } from "./touchInput";
 import { subscribeLang, t } from "../lang";
@@ -1309,5 +1311,12 @@ export const createFtrmanRoomGame = (parent: HTMLElement): Phaser.Game =>
       mode: Phaser.Scale.FIT,
       autoCenter: Phaser.Scale.CENTER_BOTH,
     },
-    scene: [FtrmanRoomScene, new OutdoorScene(HOUSE_PLACE), new OutdoorScene(SAWAH_PLACE), CityScene],
+    scene: [
+      FtrmanRoomScene,
+      new OutdoorScene(HOUSE_PLACE),
+      new OutdoorScene(SAWAH_PLACE),
+      CityScene,
+      SchoolScene,
+      LorongScene,
+    ],
   });

@@ -465,7 +465,7 @@ export const HOUSE_PLACE: OutdoorPlace = {
   bus: {
     x: -40,
     scale: 0.84,
-    options: [{ label: "kota", labelEn: "city", targetScene: "Kota" }, { label: "sekolah", labelEn: "school" }],
+    options: [{ label: "kota", labelEn: "city", targetScene: "Kota" }, { label: "sekolah", labelEn: "school", targetScene: "Sekolah" }],
     storyOptions: [{ label: "malang city(story)" }],
   },
 };

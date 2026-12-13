@@ -36,7 +36,14 @@ type GameHandle = {
 };
 
 const SCENE_KEY = "FtrmanRoom";
-const SCENE_KEYS = ["FtrmanRoom", "House", "Sawah", "Kota"] as const;
+const SCENE_KEYS = [
+  "FtrmanRoom",
+  "House",
+  "Sawah",
+  "Kota",
+  "Sekolah",
+  "Lorong",
+] as const;
 // Status scene Phaser dari Phaser.Scenes: RUNNING = 5, PAUSED = 6
 // (node_modules/phaser/src/scene/const.js). Scene aktif yang benar-benar
 // jalan berstatus RUNNING; scene lain yang pernah dibuat bisa saja
