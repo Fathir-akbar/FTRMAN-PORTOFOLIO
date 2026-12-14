@@ -120,7 +120,14 @@ export default function Home() {
           fontSize="clamp(4.5rem, 12vw, 8rem)"
           className="relative z-20"
         />
-        {/* Tombol masuk mini game (pixel style) */}
+        {/* Ajakan lihat portofolio + tombol masuk mini game (pixel style) */}
+        <p className="relative z-20 mt-8 max-w-md text-balance font-mono text-sm leading-relaxed text-white/75 sm:text-base">
+          {tt(
+            lang,
+            "Mau lihat portofolio saya? Pencet tombol PLAY di bawah.",
+            "Want to see my portfolio? Press the PLAY button below."
+          )}
+        </p>
         <button
           type="button"
           onClick={() => {
@@ -128,9 +135,9 @@ export default function Home() {
             setConfirmDeleteId(null);
             setModeMenu("choose");
           }}
-          className="pixel-btn game-start-btn relative z-20 mt-8"
+          className="pixel-btn game-start-btn relative z-20 mt-5"
         >
-          ▶ START
+          ▶ PLAY
         </button>
       </section>
       <section
@@ -207,20 +214,21 @@ export default function Home() {
                       {tt(lang, "Buat lihat portofolio. Tanpa Save Game.", "To view the portfolio. No Save Game.")}
                     </span>
                   </button>
+                  {/* Sementara dimatikan: cerita mode player masih dibuat. */}
                   <button
                     type="button"
-                    className="game-mode-btn game-mode-btn-primary"
-                    onClick={() => {
-                      setSaves(listSaves());
-                      setConfirmDeleteId(null);
-                      setModeMenu("player");
-                    }}
+                    className="game-mode-btn game-mode-btn-coming"
+                    disabled
+                    aria-disabled="true"
                   >
                     <span className="game-mode-btn-name">
                       {tt(lang, "Play as Player", "Play as Player")}
+                      <span className="game-mode-btn-badge">
+                        {tt(lang, "SEGERA", "COMING SOON")}
+                      </span>
                     </span>
                     <span className="game-mode-btn-note">
-                      {tt(lang, "Bisa Save Game, lanjut dari simpanan terakhir.", "Can save the game and continue from a save.")}
+                      {tt(lang, "Cerita mode player masih dibuat. Untuk sekarang pakai Play as Guest.", "The player story is still being made. Use Play as Guest for now.")}
                     </span>
                   </button>
                 </div>

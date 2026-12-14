@@ -129,6 +129,8 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
   const chromeAddressRef = useRef<HTMLInputElement | null>(null);
   const gameRef = useRef<GameHandle | null>(null);
   const [closing, setClosing] = useState(false);
+  // Intro game: disclaimer fiksi dulu, baru kartu kontrol.
+  const [showDisclaimer, setShowDisclaimer] = useState(true);
   const [showControlsIntro, setShowControlsIntro] = useState(true);
   const [pauseOpen, setPauseOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -218,8 +220,8 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
   // dari tombol di bawah. Tombol cuma tampil di HP landscape (CSS).
   useEffect(() => {
     // Popup/pause/intro terbuka: lepas semua tombol supaya tidak nyangkut.
-    if (anyPopupOpen || showControlsIntro) resetTouchInput();
-  }, [anyPopupOpen, showControlsIntro]);
+    if (anyPopupOpen || showDisclaimer || showControlsIntro) resetTouchInput();
+  }, [anyPopupOpen, showDisclaimer, showControlsIntro]);
 
   useEffect(() => {
     // Jaga-jaga: jari terlepas di luar tombol (pointerup di window).
@@ -291,8 +293,9 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
   }, [onClose]);
 
   // Input pertama hanya menutup instruksi; kontrol game mulai pada input berikutnya.
+  // Selagi disclaimer masih terbuka, tombol apa pun tidak boleh melewati intro.
   useEffect(() => {
-    if (!showControlsIntro) return;
+    if (!showControlsIntro || showDisclaimer) return;
 
     const dismissIntro = (event: KeyboardEvent) => {
       event.preventDefault();
@@ -302,12 +305,14 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
 
     window.addEventListener("keydown", dismissIntro, true);
     return () => window.removeEventListener("keydown", dismissIntro, true);
-  }, [showControlsIntro]);
+  }, [showControlsIntro, showDisclaimer]);
 
   // ESC menutup panel/jendela yang aktif terlebih dahulu, lalu pause game.
   // F juga buat mematikan komputer (scene lagi pause, jadi Phaser gak dengar).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Disclaimer intro masih terbuka: jangan buka pause atau popup.
+      if (showDisclaimer) return;
       if (e.key === "Escape") {
         e.preventDefault();
         // Menu bis terbuka: Esc menutup menu bis lewat scene, lalu pause
@@ -384,6 +389,7 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
     preview,
     tvOpen,
     savePaper,
+    showDisclaimer,
     closeTv,
   ]);
 
@@ -645,7 +651,40 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
           </div>
       )}
 
-      {showControlsIntro && (
+      {showDisclaimer && (
+        <div
+          className="game-controls-intro game-disclaimer"
+          role="dialog"
+          aria-modal="true"
+          aria-label={tt(lang, "Pemberitahuan game fiksi", "Fiction game notice")}
+        >
+          <div className="game-disclaimer-card">
+            <p className="game-disclaimer-warning">
+              {tt(
+                lang,
+                "PERINGATAN: GAME INI FIKSI",
+                "WARNING: THIS GAME IS FICTION"
+              )}
+            </p>
+            <p className="game-disclaimer-text">
+              {tt(
+                lang,
+                "Semua cerita, tokoh, tempat, dan kejadian di game ini hanya fiksi. Ceritanya aku buat untuk hiburan, bukan kejadian nyata, dan tidak berhubungan dengan orang atau tempat yang sebenarnya. Kalau ada nama atau tempat yang mirip, itu hanya kebetulan. Portofolio dan data diri di dalam game ini tetap asli.",
+                "All stories, characters, places, and events in this game are fiction. I made the story for entertainment, it is not real, and it does not relate to real people or places. If a name or place looks similar, that is only a coincidence. The portfolio and personal data inside this game are real."
+              )}
+            </p>
+            <button
+              type="button"
+              className="game-disclaimer-btn"
+              onClick={() => setShowDisclaimer(false)}
+            >
+              {tt(lang, "SAYA MENGERTI", "I UNDERSTAND")}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {showControlsIntro && !showDisclaimer && (
         <div
           className="game-controls-intro"
           onPointerDown={() => setShowControlsIntro(false)}

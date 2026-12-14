@@ -31,6 +31,7 @@ import SchoolScene from "./SchoolScene";
 import LorongScene from "./LorongScene";
 import { hasWalkTalked, markMeteorNewsSeen } from "./progress";
 import { touchInput } from "./touchInput";
+import { isPlayerMode } from "./saveData";
 import { subscribeLang, t } from "../lang";
 import { type Typewriter, typeText } from "./typewriter";
 
@@ -851,13 +852,6 @@ export default class FtrmanRoomScene extends Phaser.Scene {
         event: "ftrman:open-computer",
       },
       {
-        x: DOOR_X,
-        radius: 34,
-        hintY: 62,
-        hint: makeHint(DOOR_X, 62),
-        action: () => this.goToHouse(),
-      },
-      {
         // Kucing di kasur: interact buat ngobrol sama Jepri.
         x: BED_X + 18,
         radius: 30,
@@ -866,6 +860,18 @@ export default class FtrmanRoomScene extends Phaser.Scene {
         action: () => this.showCatDialog(),
       },
     ];
+
+    // Pintu cuma bisa dipakai di mode player. Mode guest hanya melihat kamar
+    // dan portofolio: pintu tidak punya interact, jadi tidak bisa keluar.
+    if (isPlayerMode()) {
+      this.interactables.push({
+        x: DOOR_X,
+        radius: 34,
+        hintY: 62,
+        hint: makeHint(DOOR_X, 62),
+        action: () => this.goToHouse(),
+      });
+    }
 
     // TV cuma bisa dipakai kalau layarnya sudah menyala (setelah balik dari luar).
     if (hasWalkTalked()) {
