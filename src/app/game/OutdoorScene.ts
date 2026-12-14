@@ -22,6 +22,7 @@ import {
 import { consumePendingSpawn, isPlayerMode } from "./saveData";
 import { touchInput } from "./touchInput";
 import { t } from "../lang";
+import { type Typewriter, typeText } from "./typewriter";
 
 // Kamera jauh: viewport dunia jadi 600x337 px, karakter 88 px -> ~70 px layar.
 const ZOOM = 0.8;
@@ -760,6 +761,7 @@ export default class OutdoorScene extends Phaser.Scene {
   private friendPrompt?: Phaser.GameObjects.Container;
   // Kotak dialog dan pilihan jawaban.
   private dialog?: Phaser.GameObjects.Container;
+  private dialogTyper?: Typewriter;
   private dialogOpen = false;
   private dialogNodeId = "start";
   private dialogChoiceIndex = 0;
@@ -1302,6 +1304,8 @@ export default class OutdoorScene extends Phaser.Scene {
     this.dialogChoiceIndex = 0;
     this.dialogChoiceRows = [];
     this.dialogChoiceCursor = undefined;
+    this.dialogTyper?.stop();
+    this.dialogTyper = undefined;
     this.dialog?.destroy();
     this.dialog = undefined;
 
@@ -1371,17 +1375,20 @@ export default class OutdoorScene extends Phaser.Scene {
           .setOrigin(0, 1)
       )
     );
-    // Isi dialog di dalam kotak, selebar kotak.
-    items.push(
-      smooth(
-        this.add.text(boxX + 12, boxY + 14, t(node.text, node.textEn), {
-          fontFamily: "Arial, Helvetica, sans-serif",
-          fontSize: "17px",
-          color: "#ffffff",
-          wordWrap: { width: boxW - 26 },
-        })
-      )
+    // Isi dialog di dalam kotak, selebar kotak. Teks muncul satu per satu;
+    // klik/tekan untuk langsung menampilkan semuanya.
+    const body = smooth(
+      this.add.text(boxX + 12, boxY + 14, "", {
+        fontFamily: "Arial, Helvetica, sans-serif",
+        fontSize: "17px",
+        color: "#ffffff",
+        wordWrap: { width: boxW - 26 },
+      })
     );
+    items.push(body);
+    this.dialogTyper = typeText(this, body, t(node.text, node.textEn), {
+      speed: 20,
+    });
 
     if (node.choices?.length) {
       // Panel pilihan jawaban: kecil, di kanan atas kotak dialog.
@@ -1484,6 +1491,11 @@ export default class OutdoorScene extends Phaser.Scene {
 
   // Lanjut ke baris berikutnya / tutup. Diabaikan kalau sedang memilih.
   private advanceChat(): void {
+    // Masih mengetik: klik/tekan pertama langsung menampilkan semua teks.
+    if (this.dialogTyper && !this.dialogTyper.done) {
+      this.dialogTyper.finish();
+      return;
+    }
     const node = this.chat[this.dialogNodeId];
     if (!node || node.choices?.length) return;
     if (this.time.now - this.dialogOpenedAt < 200) return;
@@ -1547,6 +1559,8 @@ export default class OutdoorScene extends Phaser.Scene {
   }
 
   private closeChat(): void {
+    this.dialogTyper?.stop();
+    this.dialogTyper = undefined;
     this.dialog?.destroy();
     this.dialog = undefined;
     this.dialogChoiceRows = [];

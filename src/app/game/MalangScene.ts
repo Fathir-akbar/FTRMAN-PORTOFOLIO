@@ -3,15 +3,16 @@
 // 1) Cutscene di dalam bis memakai gambar ftrman-with-fathir.png (ilustrasi
 //    asli, bukan pixel art). Selama scene ini kanvas digambar halus (bukan
 //    pixelated) supaya gambarnya jelas.
-// 2) Dialog memakai desain kotak yang sama (panel hitam + garis putih), hanya
-//    nama pembicara tanpa foto, dan diletakkan di bawah gambar jadi karakter
-//    tidak tertutup.
+// 2) Dialog memakai desain kotak yang sama (panel hitam + garis putih), dengan
+//    potret pembicara di atas tepi kiri kotak dan nama kecil di kanannya,
+//    sama seperti dialog malam di kaki gunung. Teks muncul satu per satu.
 // 3) Baris terakhir adalah narasi "Mereka pun turun dari bis ..." di dalam
 //    kotak dialog yang sama. Tekan F / klik sekali lagi untuk menutupnya,
 //    lalu scene pindah ke pemandangan Malang ("Malang").
 
 import Phaser from "phaser";
 import { t } from "../lang";
+import { type Typewriter, typeText } from "./typewriter";
 
 const GAME_W = 480;
 const GAME_H = 270;
@@ -96,6 +97,28 @@ function setSmoothCanvas(on: boolean): void {
   host.classList.toggle("is-smooth", on);
 }
 
+// Potret per pembicara: Fathir memakai kepala-dada dari Fathir-npc.png,
+// FTRMAN memakai foto FTRMAN-action.png.
+const PORTRAIT_FATHIR = "fathir-portrait";
+const PORTRAIT_FTRMAN = "ftrman-action";
+const PORTRAIT_H = 72;
+
+function buildFathirPortrait(scene: Phaser.Scene): void {
+  if (scene.textures.exists(PORTRAIT_FATHIR)) return;
+  const src = scene.textures
+    .get("fathir-npc")
+    .getSourceImage() as HTMLImageElement;
+  const cropH = Math.min(150, src.height);
+  const canvas = document.createElement("canvas");
+  canvas.width = src.width;
+  canvas.height = cropH;
+  const ctx = canvas.getContext("2d")!;
+  ctx.drawImage(src, 0, 0, src.width, cropH, 0, 0, src.width, cropH);
+  scene.textures
+    .addCanvas(PORTRAIT_FATHIR, canvas)
+    ?.setFilter(Phaser.Textures.FilterMode.LINEAR);
+}
+
 const BOX_X = 10;
 const BOX_W = GAME_W - 20;
 const BOX_H = 66;
@@ -104,6 +127,7 @@ const BOX_Y = IMAGE_H + 4;
 export default class MalangStoryScene extends Phaser.Scene {
   private lineIndex = 0;
   private dialog?: Phaser.GameObjects.Container;
+  private typer?: Typewriter;
   private leaving = false;
   private lineShownAt = 0;
   private keyF!: Phaser.Input.Keyboard.Key;
@@ -117,11 +141,18 @@ export default class MalangStoryScene extends Phaser.Scene {
     if (!this.textures.exists(IMAGE_KEY)) {
       this.load.image(IMAGE_KEY, IMAGE_PATH);
     }
+    if (!this.textures.exists("fathir-npc")) {
+      this.load.image("fathir-npc", "/images/Fathir-npc.png");
+    }
+    if (!this.textures.exists(PORTRAIT_FTRMAN)) {
+      this.load.image(PORTRAIT_FTRMAN, "/images/FTRMAN-action.png");
+    }
   }
 
   create(): void {
     this.lineIndex = 0;
     this.dialog = undefined;
+    this.typer = undefined;
     this.leaving = false;
     this.lineShownAt = 0;
 
@@ -139,6 +170,8 @@ export default class MalangStoryScene extends Phaser.Scene {
       .setOrigin(0.5, 0)
       .setDisplaySize(IMAGE_W, IMAGE_H);
     image.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+
+    buildFathirPortrait(this);
 
     this.keyF = this.input.keyboard!.addKey("F", false);
     this.keySpace = this.input.keyboard!.addKey("SPACE", false);
@@ -165,6 +198,11 @@ export default class MalangStoryScene extends Phaser.Scene {
 
   private advance(): void {
     if (this.leaving) return;
+    // Masih mengetik: klik/tekan pertama langsung menampilkan semua teks.
+    if (this.typer && !this.typer.done) {
+      this.typer.finish();
+      return;
+    }
     if (this.time.now - this.lineShownAt < 160) return;
     if (this.lineIndex + 1 < STORY.length) {
       this.showLine(this.lineIndex + 1);
@@ -173,11 +211,14 @@ export default class MalangStoryScene extends Phaser.Scene {
     }
   }
 
-  // Satu baris dialog: panel hitam + garis putih, nama pembicara kecil di
-  // dalam panel, isi cerita di bawahnya. Tanpa potret (hanya nama).
+  // Satu baris dialog: panel hitam + garis putih, potret pembicara di atas
+  // tepi kiri panel, nama kecil di samping potret, isi cerita di dalam panel.
+  // Teks muncul satu per satu (klik untuk langsung menampilkannya).
   private showLine(index: number): void {
     this.lineIndex = index;
     this.lineShownAt = this.time.now;
+    this.typer?.stop();
+    this.typer = undefined;
     this.dialog?.destroy();
 
     const line = STORY[index];
@@ -191,37 +232,63 @@ export default class MalangStoryScene extends Phaser.Scene {
     panel.strokeRect(BOX_X + 1, BOX_Y + 1, BOX_W - 2, BOX_H - 2);
     items.push(panel);
 
-    // Nama pembicara. Narasi tidak punya nama orang, jadi tanpa baris nama.
+    // Potret pembicara, berdiri tepat di atas tepi kiri panel. Narasi tidak
+    // punya potret maupun nama.
     if (!narrator) {
+      const portraitKey =
+        line.speaker === "fathir" ? PORTRAIT_FATHIR : PORTRAIT_FTRMAN;
+      const portraitSrc = this.textures
+        .get(portraitKey)
+        .getSourceImage() as HTMLImageElement;
+      const portraitW = Math.round(
+        PORTRAIT_H * (portraitSrc.width / portraitSrc.height)
+      );
+      const portrait = this.add
+        .image(BOX_X + 8, BOX_Y - 4, portraitKey)
+        .setOrigin(0, 1);
+      portrait.setDisplaySize(portraitW, PORTRAIT_H);
+      portrait.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+      items.push(portrait);
+
+      // Nama pembicara: di kanan potret, di tepi atas kotak dialog.
       items.push(
         crisp(
-          this.add.text(
-            BOX_X + 12,
-            BOX_Y + 6,
-            line.speaker === "fathir" ? "Fathir" : "FTRMAN",
-            {
-              fontFamily: "Arial, Helvetica, sans-serif",
-              fontStyle: "bold",
-              fontSize: "12px",
-              color: "#ffd08a",
-            }
-          )
+          this.add
+            .text(
+              BOX_X + 8 + portraitW + 6,
+              BOX_Y - 2,
+              line.speaker === "fathir" ? "Fathir" : "FTRMAN",
+              {
+                fontFamily: "Arial, Helvetica, sans-serif",
+                fontStyle: "bold",
+                fontSize: "12px",
+                color: "#ffd08a",
+                shadow: {
+                  offsetX: 1,
+                  offsetY: 1,
+                  color: "#000000",
+                  blur: 2,
+                  fill: true,
+                },
+              }
+            )
+            .setOrigin(0, 1)
         )
       );
     }
 
-    items.push(
-      crisp(
-        this.add.text(BOX_X + 12, narrator ? BOX_Y + 12 : BOX_Y + 22, t(line.text, line.textEn), {
-          fontFamily: "Arial, Helvetica, sans-serif",
-          fontStyle: narrator ? "italic" : "normal",
-          fontSize: narrator ? "16px" : "15px",
-          color: narrator ? "#ffe9c7" : "#ffffff",
-          wordWrap: { width: BOX_W - 34 },
-          lineSpacing: 3,
-        })
-      )
+    const fullText = t(line.text, line.textEn);
+    const body = crisp(
+      this.add.text(BOX_X + 12, narrator ? BOX_Y + 12 : BOX_Y + 14, fullText, {
+        fontFamily: "Arial, Helvetica, sans-serif",
+        fontStyle: narrator ? "italic" : "normal",
+        fontSize: narrator ? "16px" : "15px",
+        color: narrator ? "#ffe9c7" : "#ffffff",
+        wordWrap: { width: BOX_W - 34 },
+        lineSpacing: 3,
+      })
     );
+    items.push(body);
 
     const hint = crisp(
       this.add
@@ -231,31 +298,23 @@ export default class MalangStoryScene extends Phaser.Scene {
           color: "#ffffff",
         })
         .setOrigin(1, 1)
+        .setVisible(false)
     );
-    this.tweens.add({
-      targets: hint,
-      alpha: 0.3,
-      duration: 420,
-      yoyo: true,
-      repeat: -1,
-    });
     items.push(hint);
 
-    // Petunjuk kecil di atas panel: tekan F juga bisa.
-    items.push(
-      crisp(
-        this.add
-          .text(GAME_W - 14, IMAGE_H - 4, "[F]", {
-            fontFamily: "Arial, Helvetica, sans-serif",
-            fontStyle: "bold",
-            fontSize: "12px",
-            color: "#ffd08a",
-            stroke: "#000000",
-            strokeThickness: 3,
-          })
-          .setOrigin(1, 1)
-      )
-    );
+    // Teks muncul satu per satu; panah lanjut baru tampil setelah selesai.
+    this.typer = typeText(this, body, fullText, {
+      onDone: () => {
+        hint.setVisible(true);
+        this.tweens.add({
+          targets: hint,
+          alpha: 0.3,
+          duration: 420,
+          yoyo: true,
+          repeat: -1,
+        });
+      },
+    });
 
     this.dialog = this.add.container(0, 0, items).setDepth(10);
   }

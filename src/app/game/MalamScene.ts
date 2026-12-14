@@ -7,17 +7,23 @@
 // dialog punya gambar karakter kecil di tepi kiri kotak (seperti ngobrol
 // biasa dengan Fathir dan Jepri), jadi gambarnya dibuat lebih kecil.
 //
-// Meteornya belum digambar, jadi cerita berhenti di baris terakhir. Setelah
-// itu pemain kembali ke Malang.
+// Setelah Fathir bilang "kali ini aku serius!", gambar berganti ke
+// meteor-malam.png dan cerita lanjut sampai baris terakhir. Setelah itu
+// pemain kembali ke Malang.
 
 import Phaser from "phaser";
 import { t } from "../lang";
+import { type Typewriter, typeText } from "./typewriter";
 
 const GAME_W = 480;
 const GAME_H = 270;
 
 const IMAGE_KEY = "malam-fathir";
 const IMAGE_PATH = "/images/malamwithfathir.png";
+// Gambar kedua: langit dengan meteor, dipakai mulai baris "lah, kali ini
+// kamu benar". Ukurannya sama dengan gambar pertama (1672x941).
+const METEOR_KEY = "malam-meteor";
+const METEOR_PATH = "/images/meteor-malam.png";
 // Lebar gambar seperti scene naik bis (360 px), tinggi ikut rasio asli
 // (1672x941) supaya karakter di gambar tetap terlihat.
 const IMAGE_W = 352;
@@ -94,7 +100,7 @@ const STORY: StoryLine[] = [
   { speaker: "fathir", name: "Fathir", nameEn: "Fathir", text: "hehe", textEn: "hehe" },
   {
     speaker: "orang",
-    name: "orang randem",
+    name: "orang random",
     nameEn: "random person",
     text: "goblok lu",
     textEn: "you idiot",
@@ -131,11 +137,117 @@ const STORY: StoryLine[] = [
     text: "kali ini aku serius!",
     textEn: "this time I am serious!",
   },
+  // --- Gambar berganti ke meteor-malam.png mulai dari baris ini ---
+  {
+    speaker: "ftrman",
+    name: "FTRMAN",
+    nameEn: "FTRMAN",
+    text: "lah, kali ini kamu benar",
+    textEn: "well, this time you are right",
+  },
+  {
+    speaker: "fathir",
+    name: "Fathir",
+    nameEn: "Fathir",
+    text: "sudahku bilang",
+    textEn: "I told you",
+  },
+  {
+    speaker: "fathir",
+    name: "Fathir",
+    nameEn: "Fathir",
+    text: "hei kamu tahu tidak?",
+    textEn: "hey, do you know?",
+  },
+  { speaker: "ftrman", name: "FTRMAN", nameEn: "FTRMAN", text: "tidak", textEn: "no" },
+  {
+    speaker: "fathir",
+    name: "Fathir",
+    nameEn: "Fathir",
+    text: "sabar!",
+    textEn: "be patient!",
+  },
+  {
+    speaker: "fathir",
+    name: "Fathir",
+    nameEn: "Fathir",
+    text: "aku belum ngomong apa apa!",
+    textEn: "I have not said anything yet!",
+  },
+  {
+    speaker: "ftrman",
+    name: "FTRMAN",
+    nameEn: "FTRMAN",
+    text: "oke lanjut",
+    textEn: "ok, go on",
+  },
+  {
+    speaker: "fathir",
+    name: "Fathir",
+    nameEn: "Fathir",
+    text: "dengarkan aku dulu",
+    textEn: "listen to me first",
+  },
+  {
+    speaker: "fathir",
+    name: "Fathir",
+    nameEn: "Fathir",
+    text: "orang dahulu pernah mengatakan",
+    textEn: "people in the past used to say",
+  },
+  {
+    speaker: "ftrman",
+    name: "FTRMAN",
+    nameEn: "FTRMAN",
+    text: "yah cerita fiksi nih",
+    textEn: "ah, a fiction story",
+  },
+  {
+    speaker: "fathir",
+    name: "Fathir",
+    nameEn: "Fathir",
+    text: "tunggu...",
+    textEn: "wait...",
+  },
+  {
+    speaker: "fathir",
+    name: "Fathir",
+    nameEn: "Fathir",
+    text: "biarkan aku berbicara",
+    textEn: "let me speak",
+  },
+  {
+    speaker: "fathir",
+    name: "Fathir",
+    nameEn: "Fathir",
+    text: "Konon, jika seseorang melihat bintang jatuh dan segera mengucapkan permohonan dalam hati sebelum cahayanya menghilang, permohonannya dipercaya bisa terkabul",
+    textEn:
+      "They say that if someone sees a shooting star and quickly makes a wish in their heart before its light disappears, the wish is believed to come true",
+  },
+  {
+    speaker: "ftrman",
+    name: "FTRMAN",
+    nameEn: "FTRMAN",
+    text: "kamu percaya sama yang gituan?",
+    textEn: "do you believe in that kind of thing?",
+  },
+  {
+    speaker: "fathir",
+    name: "Fathir",
+    nameEn: "Fathir",
+    text: "hanya karena aku melihat bintang jatuh, jadi teringat cerita itu",
+    textEn: "only because I saw a shooting star, so I remembered that story",
+  },
 ];
+
+// Indeks baris pertama yang memakai gambar meteor-malam.png.
+const METEOR_FROM_INDEX = STORY.findIndex(
+  (line) => line.text === "lah, kali ini kamu benar"
+);
 
 // Gambar potret per pembicara. Fathir memakai bagian kepala-dada dari
 // Fathir-npc.png (sama seperti dialog di luar rumah), FTRMAN memakai foto
-// FTRMAN-action.png. "orang randem" tidak punya potret.
+// FTRMAN-action.png. "orang random" tidak punya potret.
 const PORTRAIT_FATHIR = "fathir-portrait";
 const PORTRAIT_FTRMAN = "ftrman-action";
 
@@ -176,8 +288,10 @@ function buildFathirPortrait(scene: Phaser.Scene): void {
 // Kotak dialog di bawah gambar.
 const BOX_X = 10;
 const BOX_W = GAME_W - 20;
+// Tinggi kotak minimal. Kotak memanjang sendiri kalau teksnya panjang
+// (mis. cerita bintang jatuh).
 const BOX_H = 58;
-const BOX_Y = IMAGE_H + 6;
+const BOX_BOTTOM = IMAGE_H + 6 + 58; // 262: dasar kotak tetap di sini
 
 // Potret dibuat lebih kecil dari dialog biasa (110 px) supaya tidak terlalu
 // menutupi gambar cerita.
@@ -186,6 +300,9 @@ const PORTRAIT_H = 72;
 export default class MalamStoryScene extends Phaser.Scene {
   private lineIndex = 0;
   private dialog?: Phaser.GameObjects.Container;
+  private typer?: Typewriter;
+  private meteor?: Phaser.GameObjects.Image;
+  private meteorShown = false;
   private leaving = false;
   private lineShownAt = 0;
   private keyF!: Phaser.Input.Keyboard.Key;
@@ -199,6 +316,9 @@ export default class MalamStoryScene extends Phaser.Scene {
     if (!this.textures.exists(IMAGE_KEY)) {
       this.load.image(IMAGE_KEY, IMAGE_PATH);
     }
+    if (!this.textures.exists(METEOR_KEY)) {
+      this.load.image(METEOR_KEY, METEOR_PATH);
+    }
     if (!this.textures.exists("fathir-npc")) {
       this.load.image("fathir-npc", "/images/Fathir-npc.png");
     }
@@ -210,6 +330,9 @@ export default class MalamStoryScene extends Phaser.Scene {
   create(): void {
     this.lineIndex = 0;
     this.dialog = undefined;
+    this.typer = undefined;
+    this.meteor = undefined;
+    this.meteorShown = false;
     this.leaving = false;
     this.lineShownAt = 0;
 
@@ -255,6 +378,11 @@ export default class MalamStoryScene extends Phaser.Scene {
 
   private advance(): void {
     if (this.leaving) return;
+    // Masih mengetik: klik/tekan pertama langsung menampilkan semua teks.
+    if (this.typer && !this.typer.done) {
+      this.typer.finish();
+      return;
+    }
     if (this.time.now - this.lineShownAt < 160) return;
     if (this.lineIndex + 1 < STORY.length) {
       this.showLine(this.lineIndex + 1);
@@ -268,20 +396,44 @@ export default class MalamStoryScene extends Phaser.Scene {
   private showLine(index: number): void {
     this.lineIndex = index;
     this.lineShownAt = this.time.now;
+    this.typer?.stop();
+    this.typer = undefined;
     this.dialog?.destroy();
 
     const line = STORY[index];
     const items: Phaser.GameObjects.GameObject[] = [];
 
+    // Cerita sampai bagian meteor: gambar berganti dengan fade singkat.
+    if (index >= METEOR_FROM_INDEX) this.showMeteor();
+
+    // Isi dialog dibuat dulu supaya tinggi kotak ikut panjang teks (cerita
+    // bintang jatuh lebih panjang dari baris biasa).
+    const fullText = t(line.text, line.textEn);
+    const body = crisp(
+      this.add.text(BOX_X + 12, 0, fullText, {
+        fontFamily: "Arial, Helvetica, sans-serif",
+        fontSize: "16px",
+        color: "#ffffff",
+        wordWrap: { width: BOX_W - 34 },
+        lineSpacing: 3,
+        // Jarak antarhuruf sedikit dilebarkan: tanpa ini "rn" rapat dan
+        // terbaca seperti "m" (mis. "pernah" jadi "pemah").
+        letterSpacing: 0.5,
+      })
+    );
+    const boxH = Math.max(BOX_H, Math.ceil(body.height) + 24);
+    const boxY = BOX_BOTTOM - boxH;
+    body.setY(boxY + 12);
+
     const panel = this.add.graphics();
     panel.fillStyle(0x000000, 0.92);
-    panel.fillRect(BOX_X, BOX_Y, BOX_W, BOX_H);
+    panel.fillRect(BOX_X, boxY, BOX_W, boxH);
     panel.lineStyle(1.5, 0xffffff, 1);
-    panel.strokeRect(BOX_X + 1, BOX_Y + 1, BOX_W - 2, BOX_H - 2);
+    panel.strokeRect(BOX_X + 1, boxY + 1, BOX_W - 2, boxH - 2);
     items.push(panel);
 
     // Potret pembicara, berdiri tepat di atas tepi kiri panel. "orang
-    // randem" tidak punya potret (kotaknya dibiarkan kosong di kiri).
+    // random" tidak punya potret (kotaknya dibiarkan kosong di kiri).
     let nameX = BOX_X + 12;
     if (line.speaker !== "orang") {
       const portraitKey =
@@ -293,7 +445,7 @@ export default class MalamStoryScene extends Phaser.Scene {
         PORTRAIT_H * (portraitSrc.width / portraitSrc.height)
       );
       const portrait = this.add
-        .image(BOX_X + 8, BOX_Y - 4, portraitKey)
+        .image(BOX_X + 8, boxY - 4, portraitKey)
         .setOrigin(0, 1);
       portrait.setDisplaySize(portraitW, PORTRAIT_H);
       portrait.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
@@ -305,11 +457,12 @@ export default class MalamStoryScene extends Phaser.Scene {
     items.push(
       crisp(
         this.add
-          .text(nameX, BOX_Y - 2, t(line.name, line.nameEn), {
+          .text(nameX, boxY - 2, t(line.name, line.nameEn), {
             fontFamily: "Arial, Helvetica, sans-serif",
             fontStyle: "bold",
-            fontSize: "12px",
+            fontSize: "13px",
             color: "#ffd08a",
+            letterSpacing: 0.5,
             shadow: {
               offsetX: 1,
               offsetY: 1,
@@ -323,35 +476,33 @@ export default class MalamStoryScene extends Phaser.Scene {
     );
 
     // Isi dialog: mulai dari tepi kiri kotak, selebar kotak.
-    items.push(
-      crisp(
-        this.add.text(BOX_X + 12, BOX_Y + 14, t(line.text, line.textEn), {
-          fontFamily: "Arial, Helvetica, sans-serif",
-          fontSize: "15px",
-          color: "#ffffff",
-          wordWrap: { width: BOX_W - 34 },
-          lineSpacing: 2,
-        })
-      )
-    );
+    items.push(body);
 
     const hint = crisp(
       this.add
-        .text(BOX_X + BOX_W - 10, BOX_Y + BOX_H - 5, "\u25bc", {
+        .text(BOX_X + BOX_W - 10, boxY + boxH - 5, "\u25bc", {
           fontFamily: "Arial, Helvetica, sans-serif",
           fontSize: "10px",
           color: "#ffffff",
         })
         .setOrigin(1, 1)
+        .setVisible(false)
     );
-    this.tweens.add({
-      targets: hint,
-      alpha: 0.3,
-      duration: 420,
-      yoyo: true,
-      repeat: -1,
-    });
     items.push(hint);
+
+    // Teks muncul satu per satu; panah lanjut baru tampil setelah selesai.
+    this.typer = typeText(this, body, fullText, {
+      onDone: () => {
+        hint.setVisible(true);
+        this.tweens.add({
+          targets: hint,
+          alpha: 0.3,
+          duration: 420,
+          yoyo: true,
+          repeat: -1,
+        });
+      },
+    });
 
     // Petunjuk kecil di pojok kanan atas gambar: tekan F juga bisa.
     items.push(
@@ -370,6 +521,24 @@ export default class MalamStoryScene extends Phaser.Scene {
     );
 
     this.dialog = this.add.container(0, 0, items).setDepth(10);
+  }
+
+  // Ganti ilustrasi ke meteor-malam.png dengan fade halus (sekali saja).
+  private showMeteor(): void {
+    if (this.meteorShown || !this.textures.exists(METEOR_KEY)) return;
+    this.meteorShown = true;
+    this.meteor = this.add
+      .image(GAME_W / 2, 0, METEOR_KEY)
+      .setOrigin(0.5, 0)
+      .setDisplaySize(IMAGE_W, IMAGE_H)
+      .setAlpha(0);
+    this.meteor.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+    this.tweens.add({
+      targets: this.meteor,
+      alpha: 1,
+      duration: 450,
+      ease: "Sine.easeOut",
+    });
   }
 
   // Kembali ke tempat Malang. Pemain muncul di sisi kiri, dekat tepi tempat

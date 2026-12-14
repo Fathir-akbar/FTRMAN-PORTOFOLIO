@@ -32,6 +32,7 @@ import LorongScene from "./LorongScene";
 import { hasWalkTalked, markMeteorNewsSeen } from "./progress";
 import { touchInput } from "./touchInput";
 import { subscribeLang, t } from "../lang";
+import { type Typewriter, typeText } from "./typewriter";
 
 // Berapa kali pemain sudah ngobrol dengan Jepri. Pada obrolan ke-6 Jepri
 // bicara seperti manusia (dialog rahasia), lalu hitungan mulai dari nol lagi.
@@ -563,6 +564,7 @@ export default class FtrmanRoomScene extends Phaser.Scene {
   private spawnX = 260;
   // Kotak dialog gaya visual novel (gambar karakter + teks) di layar.
   private dialog?: Phaser.GameObjects.Container;
+  private dialogTyper?: Typewriter;
   private dialogOpenedAt = 0;
   // Antrian dialog berurutan (misal percakapan dengan kucing).
   private dialogLines: DialogLine[] = [];
@@ -1135,6 +1137,11 @@ export default class FtrmanRoomScene extends Phaser.Scene {
 
   // Lanjut ke baris dialog berikutnya, atau tutup kalau sudah habis.
   private advanceDialog(): void {
+    // Masih mengetik: tekan pertama langsung menampilkan semua teks.
+    if (this.dialogTyper && !this.dialogTyper.done) {
+      this.dialogTyper.finish();
+      return;
+    }
     this.dialogIndex++;
     const line = this.dialogLines[this.dialogIndex];
     if (!line) {
@@ -1151,6 +1158,8 @@ export default class FtrmanRoomScene extends Phaser.Scene {
   // Klik / tekan key apa saja buat lanjut atau nutup. Kotak nempel di layar
   // kamera, bukan di karakter.
   private showDialog(line: DialogLine): void {
+    this.dialogTyper?.stop();
+    this.dialogTyper = undefined;
     this.closeDialog(false);
     // Sembunyikan hint F selama dialog terbuka.
     for (const item of this.interactables) item.hint.setVisible(false);
@@ -1216,7 +1225,7 @@ export default class FtrmanRoomScene extends Phaser.Scene {
 
     // Isi dialog di dalam kotak, mulai dari tepi kiri kotak.
     const body = this.add
-      .text(boxX + 8, boxY + 10, line.text, {
+      .text(boxX + 8, boxY + 10, "", {
         fontFamily: "Arial, Helvetica, sans-serif",
         fontSize: "9px",
         color: "#ffffff",
@@ -1235,12 +1244,20 @@ export default class FtrmanRoomScene extends Phaser.Scene {
       .setOrigin(1, 1)
       .setResolution(3);
     hint.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
-    this.tweens.add({
-      targets: hint,
-      alpha: 0.35,
-      duration: 420,
-      yoyo: true,
-      repeat: -1,
+    hint.setVisible(false);
+
+    // Teks muncul satu per satu; panah lanjut baru tampil setelah selesai.
+    this.dialogTyper = typeText(this, body, line.text, {
+      onDone: () => {
+        hint.setVisible(true);
+        this.tweens.add({
+          targets: hint,
+          alpha: 0.35,
+          duration: 420,
+          yoyo: true,
+          repeat: -1,
+        });
+      },
     });
 
     // Area klik tak terlihat menutup seluruh panel (tutup kalau diklik),
@@ -1302,6 +1319,8 @@ export default class FtrmanRoomScene extends Phaser.Scene {
 
   // Tutup kotak dialog (kalau lagi terbuka).
   private closeDialog(clearQueue = true): void {
+    this.dialogTyper?.stop();
+    this.dialogTyper = undefined;
     if (!this.dialog) return;
     if (clearQueue) {
       this.dialogLines = [];
