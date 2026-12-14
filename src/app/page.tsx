@@ -67,11 +67,8 @@ export default function Home() {
   );
   const [manualDark, setManualDark] = useState<boolean | null>(null);
   const [gameOpen, setGameOpen] = useState(false);
-  // Popup pilihan mode: null = tertutup, guestConfirm = peringatan mode guest,
-  // player = daftar simpanan.
-  const [modeMenu, setModeMenu] = useState<
-    null | "choose" | "guestConfirm" | "player"
-  >(null);
+  // Popup pilihan mode: null = tertutup, player = daftar simpanan.
+  const [modeMenu, setModeMenu] = useState<null | "choose" | "player">(null);
   const [saves, setSaves] = useState<SaveSlot[]>([]);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [startSceneKey, setStartSceneKey] = useState<string | undefined>(undefined);
@@ -205,7 +202,15 @@ export default function Home() {
                   <button
                     type="button"
                     className="game-mode-btn"
-                    onClick={() => setModeMenu("guestConfirm")}
+                    onClick={() => {
+                      setGameMode("guest");
+                      applyProgress(freshProgress());
+                      resetPaperUsed();
+                      setPendingStart(null);
+                      setStartSceneKey(undefined);
+                      setModeMenu(null);
+                      setGameOpen(true);
+                    }}
                   >
                     <span className="game-mode-btn-name">
                       {tt(lang, "Play as Guest", "Play as Guest")}
@@ -229,50 +234,6 @@ export default function Home() {
                     </span>
                     <span className="game-mode-btn-note">
                       {tt(lang, "Cerita mode player masih dibuat. Untuk sekarang pakai Play as Guest.", "The player story is still being made. Use Play as Guest for now.")}
-                    </span>
-                  </button>
-                </div>
-              </>
-            ) : modeMenu === "guestConfirm" ? (
-              <>
-                <h2 className="game-mode-title">
-                  {tt(lang, "Apakah kamu yakin?", "Are you sure?")}
-                </h2>
-                <p className="game-mode-warn">
-                  {tt(
-                    lang,
-                    "Jika kamu menggunakan guest, permainan tidak akan pernah bisa di save.",
-                    "If you play as guest, the game can never be saved."
-                  )}
-                </p>
-                <div className="game-mode-actions">
-                  <button
-                    type="button"
-                    className="game-mode-btn game-mode-btn-primary"
-                    onClick={() => {
-                      setGameMode("guest");
-                      applyProgress(freshProgress());
-                      resetPaperUsed();
-                      setPendingStart(null);
-                      setStartSceneKey(undefined);
-                      setModeMenu(null);
-                      setGameOpen(true);
-                    }}
-                  >
-                    <span className="game-mode-btn-name">
-                      {tt(lang, "Ya, main sebagai Guest", "Yes, play as Guest")}
-                    </span>
-                    <span className="game-mode-btn-note">
-                      {tt(lang, "Tanpa Save Game.", "No Save Game.")}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="game-mode-btn"
-                    onClick={() => setModeMenu("choose")}
-                  >
-                    <span className="game-mode-btn-name">
-                      {tt(lang, "Batal", "Cancel")}
                     </span>
                   </button>
                 </div>

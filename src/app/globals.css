@@ -2292,10 +2292,6 @@ body {
 .game-mode-btn-note { font-family: monospace; font-size: 0.7rem; line-height: 1.5; color: #6b675a; }
 .game-mode-btn-primary .game-mode-btn-note { color: #5c430f; }
 .game-mode-empty { font-family: monospace; font-size: 0.78rem; line-height: 1.6; color: #6b675a; margin: 0; padding: 0.4rem 0.2rem; }
-.game-mode-warn {
-  font-family: monospace; font-size: 0.7rem; line-height: 1.6;
-  text-align: center; color: #8a2b18; margin: -0.7rem 0 1rem;
-}
 .game-mode-save {
   display: flex; align-items: center; gap: 0.6rem;
   padding: 0.8rem 1rem; border-radius: 8px;
