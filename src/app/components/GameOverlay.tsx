@@ -130,7 +130,8 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
   const gameRef = useRef<GameHandle | null>(null);
   const [closing, setClosing] = useState(false);
   // Intro game: disclaimer fiksi dulu, baru kartu kontrol.
-  const [showDisclaimer, setShowDisclaimer] = useState(true);
+  // Guest cuma lihat portofolio, jadi disclaimer hanya untuk mode player.
+  const [showDisclaimer, setShowDisclaimer] = useState(() => isPlayerMode());
   const [showControlsIntro, setShowControlsIntro] = useState(true);
   const [pauseOpen, setPauseOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
