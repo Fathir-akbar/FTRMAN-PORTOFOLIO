@@ -224,6 +224,12 @@ body {
   height: 100%;
 }
 
+/* Scene cerita memakai gambar ilustrasi asli: kanvas digambar halus
+   sementara (tanpa kotak-kotak pixel). */
+.game-overlay-host.is-smooth canvas {
+  image-rendering: auto;
+}
+
 .game-overlay-host canvas {
   display: block;
   object-fit: contain;
@@ -2172,3 +2178,122 @@ body {
     transition: none;
   }
 }
+
+/* ===== Popup mode game di halaman utama (Guest/Player + simpanan) ===== */
+.game-mode-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+  background: rgba(8, 9, 10, 0.72);
+  backdrop-filter: blur(7px);
+  animation: game-overlay-in 0.2s ease both;
+}
+.game-mode-card {
+  position: relative;
+  width: min(92vw, 430px);
+  max-height: min(88vh, 640px);
+  overflow-y: auto;
+  background: #fdfbf3;
+  color: #2b2b26;
+  border-radius: 10px;
+  border: 1px solid #d8d2bd;
+  box-shadow: 0 34px 70px -20px rgba(0,0,0,0.85);
+  padding: 2rem 1.8rem 1.5rem;
+  animation: game-popup-in 0.22s ease both;
+  background-image: repeating-linear-gradient(180deg, transparent 0, transparent 27px, rgba(185,196,212,0.5) 27px, rgba(185,196,212,0.5) 28px);
+}
+.game-mode-close {
+  position: absolute; top: 0.6rem; right: 0.7rem;
+  background: none; border: none; cursor: pointer;
+  font-family: monospace; font-size: 1rem; color: #8a8574; padding: 0.3rem;
+}
+.game-mode-close:hover { color: #c97b12; }
+.game-mode-title {
+  font-family: monospace; font-size: 1.05rem; letter-spacing: 0.16em;
+  text-align: center; margin: 0 0 1.3rem; text-transform: uppercase;
+}
+.game-mode-actions { display: grid; gap: 0.8rem; }
+.game-mode-btn {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 0.35rem;
+  width: 100%; text-align: left; cursor: pointer;
+  padding: 1rem 1.1rem; border-radius: 8px;
+  border: 2px solid #2b2b26; background: #fffdf6; color: #2b2b26;
+  box-shadow: 0 4px 0 #2b2b26; transition: transform 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
+}
+.game-mode-btn:hover { transform: translateY(2px); box-shadow: 0 2px 0 #2b2b26; background: #fff8e2; }
+.game-mode-btn-primary { background: #ffa52d; }
+.game-mode-btn-primary:hover { background: #ffb84d; }
+.game-mode-btn-name { font-family: monospace; font-weight: 800; font-size: 1rem; letter-spacing: 0.06em; }
+.game-mode-btn-note { font-family: monospace; font-size: 0.7rem; line-height: 1.5; color: #6b675a; }
+.game-mode-btn-primary .game-mode-btn-note { color: #5c430f; }
+.game-mode-empty { font-family: monospace; font-size: 0.78rem; line-height: 1.6; color: #6b675a; margin: 0; padding: 0.4rem 0.2rem; }
+.game-mode-warn {
+  font-family: monospace; font-size: 0.7rem; line-height: 1.6;
+  text-align: center; color: #8a2b18; margin: -0.7rem 0 1rem;
+}
+.game-mode-save {
+  display: flex; align-items: center; gap: 0.6rem;
+  padding: 0.8rem 1rem; border-radius: 8px;
+  border: 1px solid #d8d2bd; background: rgba(255,253,246,0.9);
+}
+.game-mode-save-info { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; flex: 1; }
+.game-mode-save-name { font-family: monospace; font-weight: 700; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.game-mode-save-meta { font-family: monospace; font-size: 0.65rem; color: #8a8574; }
+.game-mode-save-play, .game-mode-save-delete {
+  flex: none; cursor: pointer; font-family: monospace; font-size: 0.72rem; font-weight: 700;
+  padding: 0.55rem 0.8rem; border-radius: 6px; border: 1px solid #2b2b26;
+}
+.game-mode-save-play { background: #ffa52d; color: #17130a; }
+.game-mode-save-play:hover { background: #ffb84d; }
+.game-mode-save-delete { background: transparent; color: #a33b2e; border-color: rgba(163,59,46,0.5); }
+.game-mode-save-delete:hover { background: rgba(163,59,46,0.08); }
+.game-mode-back {
+  justify-self: start; background: none; border: none; cursor: pointer;
+  font-family: monospace; font-size: 0.78rem; color: #8a8574; padding: 0.4rem 0.2rem;
+}
+.game-mode-back:hover { color: #c97b12; }
+
+/* ===== Kertas save di dalam game (kertas dibuka) ===== */
+.game-save-paper {
+  position: relative; width: min(92vw, 410px); max-height: 92vh; overflow-y: auto;
+  background: #fdfbf3; color: #2b2b26; border-radius: 8px; border: 1px solid #d8d2bd;
+  box-shadow: 0 34px 70px -20px rgba(0,0,0,0.9); padding: 2rem 1.8rem 1.4rem;
+  animation: game-popup-in 0.22s ease both;
+  background-image: repeating-linear-gradient(180deg, transparent 0, transparent 27px, rgba(185,196,212,0.45) 27px, rgba(185,196,212,0.45) 28px);
+}
+.game-save-paper-close {
+  position: absolute; top: 0.6rem; right: 0.7rem; background: none; border: none; cursor: pointer;
+  font-family: monospace; font-size: 1rem; color: #8a8574; padding: 0.3rem;
+}
+.game-save-paper-close:hover { color: #c97b12; }
+.game-save-paper-title { font-family: monospace; font-weight: 800; letter-spacing: 0.22em; font-size: 1rem; text-align: center; margin: 0 0 0.7rem; }
+.game-save-paper-note { font-family: monospace; font-size: 0.75rem; line-height: 1.65; color: #6b675a; text-align: center; margin: 0 0 1.2rem; }
+.game-save-paper-form { display: grid; gap: 0.55rem; }
+.game-save-paper-label { font-family: monospace; font-size: 0.68rem; letter-spacing: 0.14em; text-transform: uppercase; color: #8a8574; }
+/* Nama simpanan diisi game, bukan diketik pemain. */
+.game-save-paper-name {
+  margin: 0; width: 100%; padding: 0.75rem 0.9rem; border-radius: 6px; border: 1px solid #b6b09a;
+  background: rgba(255,255,255,0.75); color: #2b2b26; font-family: monospace; font-size: 0.95rem; font-weight: 700;
+}
+.game-save-paper-submit {
+  cursor: pointer; font-family: monospace; font-weight: 800; letter-spacing: 0.08em; font-size: 0.85rem;
+  padding: 0.8rem 1rem; border-radius: 6px; border: 2px solid #2b2b26; background: #ffa52d; color: #17130a;
+  box-shadow: 0 4px 0 #2b2b26; transition: transform 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
+}
+.game-save-paper-submit:hover { transform: translateY(2px); box-shadow: 0 2px 0 #2b2b26; background: #ffb84d; }
+.game-save-paper-saved { font-family: monospace; font-size: 0.78rem; font-weight: 700; color: #3d7a2e; text-align: center; margin: 0.8rem 0 0; }
+.game-save-paper-old { margin-top: 1.2rem; }
+.game-save-paper-old-title { font-family: monospace; font-size: 0.68rem; letter-spacing: 0.14em; text-transform: uppercase; color: #8a8574; margin: 0 0 0.6rem; }
+.game-save-paper-old ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.game-save-paper-old li { display: flex; align-items: center; gap: 0.6rem; padding: 0.6rem 0.8rem; border-radius: 6px; border: 1px solid #d8d2bd; background: rgba(255,255,255,0.6); }
+.game-save-paper-old-name { flex: 1; min-width: 0; font-family: monospace; font-size: 0.8rem; font-weight: 700; display: flex; flex-direction: column; }
+.game-save-paper-old-name small { font-weight: 400; font-size: 0.62rem; color: #8a8574; }
+.game-save-paper-old li button {
+  flex: none; cursor: pointer; font-family: monospace; font-size: 0.7rem; font-weight: 700;
+  padding: 0.5rem 0.7rem; border-radius: 6px; border: 1px solid #2b2b26; background: #fffdf6; color: #2b2b26;
+}
+.game-save-paper-old li button:hover { background: #fff3d1; }
+.game-save-paper-hint { font-family: monospace; font-size: 0.58rem; letter-spacing: 0.14em; color: #a39d88; text-align: center; margin: 1.3rem 0 0; }

@@ -12,11 +12,14 @@ import Phaser from "phaser";
 import {
   hasFathirNewsTalked,
   hasFathirTripAccepted,
+  hasPaperUsed,
   hasSeenMeteorNews,
   markFathirNewsTalked,
   markFathirTripAccepted,
+  markPaperUsed,
   markWalkTalked,
 } from "./progress";
+import { consumePendingSpawn, isPlayerMode } from "./saveData";
 import { touchInput } from "./touchInput";
 import { t } from "../lang";
 
@@ -53,6 +56,8 @@ export type EdgePrompt = {
   targetScene?: string;
   /** Posisi spawn di scene tujuan (default: startX scene itu). */
   spawnX?: number;
+  /** Posisi X tulisan di layar. Kosong = posisi bawaan tepi. */
+  x?: number;
 };
 
 export type DoorStop = {
@@ -84,6 +89,10 @@ export type BusStop = {
   options: BusOption[];
   /** Pilihan yang baru muncul setelah berita hujan meteor ditonton. */
   storyOptions?: BusOption[];
+  /** Bis tidak bisa diinteraksi (mis. bis yang sudah membawa pemain). */
+  locked?: boolean;
+  /** Cermin gambar: pakai true kalau bis harus menghadap kiri. */
+  flipX?: boolean;
 };
 
 // Potret dialog: ambil bagian atas gambar Fathir saja (kepala sampai dada,
@@ -130,14 +139,58 @@ export function drawChatBubble(scene: Phaser.Scene, key: string): void {
   g.destroy();
 }
 
+// Kertas save melayang rendah di KANAN bis, seperti item yang melayang di
+// tanah (hanya mode player, setelah ajakan Fathir diterima). Sengaja jauh
+// dari zona bis supaya tombol F tetap bisa dipakai naik bis.
+// Digambar sendiri: kertas putih polos bergaris.
+const PAPER_X = 224;
+// Jarak pemain ke kertas saat petunjuk "ambil kertas" muncul. Dibuat kecil
+// dan di kanan zona bis (x 60 ± 110) supaya tidak menutupi tombol naik bis.
+const PAPER_NEAR = 56;
+// Tinggi kertas di atas garis tanah: rendah, jadi terlihat seperti item
+// yang melayang dekat tanah, bukan sejajar jendela bis.
+const PAPER_ABOVE_GROUND = 42;
+const PAPER_W = 38;
+const PAPER_H = 50;
+
+function drawSavePaper(scene: Phaser.Scene, key: string): void {
+  if (scene.textures.exists(key)) return;
+  const g = scene.add.graphics();
+  g.setVisible(false);
+  // Badan kertas putih.
+  g.fillStyle(0xfdfbf3, 1);
+  g.fillRect(0, 0, PAPER_W, PAPER_H);
+  // Lipatan kecil di pojok kanan atas.
+  g.fillStyle(0xe8e2cf, 1);
+  g.fillTriangle(PAPER_W - 10, 0, PAPER_W, 0, PAPER_W, 10);
+  // Garis-garis halus isi kertas.
+  g.lineStyle(1, 0xb9c4d4, 0.9);
+  for (let y = 9; y < PAPER_H - 5; y += 6) {
+    g.lineBetween(5, y, PAPER_W - 5, y);
+  }
+  // Garis tepi tipis.
+  g.lineStyle(1, 0x8a8574, 1);
+  g.strokeRect(0.5, 0.5, PAPER_W - 1, PAPER_H - 1);
+  g.generateTexture(key, PAPER_W, PAPER_H);
+  g.destroy();
+}
+
 // Tombol/petunjuk/menu bis tetap di posisi awal ini, tidak ikut bergeser
 // saat gambar bis dimundurkan (bus.x). Kecuali disebut lain, bus.x = 0 saja.
 const BUS_INTERACT_X = 60;
 
+// Tempat yang layar judul chapternya sudah tampil di sesi ini.
+const chaptersShown = new Set<string>();
+
 export type OutdoorPlace = {
   key: string;
   bgKey: string;
-  bgPath: string;
+  /** Kosong + proceduralBg=true = latar digambar sendiri (tanpa file gambar). */
+  bgPath?: string;
+  /** Skala karakter pemain (default 1). Kecil = terasa lebih jauh. */
+  playerScale?: number;
+  /** Latar dibuat di canvas (dipakai Malang selagi belum ada gambarnya). */
+  proceduralBg?: boolean;
   /** Posisi garis tanah di gambar (0 = atas, 1 = bawah). */
   groundRatio: number;
   startX: number;
@@ -149,6 +202,13 @@ export type OutdoorPlace = {
   door?: DoorStop;
   /** NPC yang bisa diajak ngobrol (opsional). */
   npc?: NpcFriend;
+  /** Isi obrolan khusus tempat ini; kosong = obrolan Fathir di depan rumah. */
+  chat?: Record<string, ChatNode>;
+  /**
+   * Layar judul chapter: muncul sekali saat scene dibuka, menutup penuh
+   * layar dengan latar hitam, lalu hilang sendiri sebelum pemain bisa jalan.
+   */
+  chapter?: { title: string; subtitle: string };
 };
 
 // NPC tetap (tidak jalan) yang bisa diajak ngobrol. Gambar Fathir-npc.png
@@ -466,7 +526,9 @@ export const HOUSE_PLACE: OutdoorPlace = {
     x: -40,
     scale: 0.84,
     options: [{ label: "kota", labelEn: "city", targetScene: "Kota" }, { label: "sekolah", labelEn: "school", targetScene: "Sekolah" }],
-    storyOptions: [{ label: "malang city(story)" }],
+    storyOptions: [
+      { label: "malang city(story)", targetScene: "MalangStory" },
+    ],
   },
 };
 
@@ -479,6 +541,132 @@ export const SAWAH_PLACE: OutdoorPlace = {
   // Balik ke rumah: muncul di kanan (sisi jalan ke sawah).
   left: { label: "rumah", labelEn: "house", arrow: "◀", targetScene: "House", spawnX: 640 },
   right: { label: "coming soon" },
+};
+
+// Obrolan Fathir di depan warung Malang: satu sapaan + tiga pilihan jawaban.
+const MALANG_CHAT: Record<string, ChatNode> = {
+  start: {
+    speaker: "fathir",
+    text: "ada yang bisa ku bantu?",
+    textEn: "can I help you?",
+    choices: [
+      { text: "nih bang 2000", textEn: "here, 2000 sir", next: "uang2k" },
+      { text: "nih 5000", textEn: "here, 5000", next: "uang5k" },
+      { text: "kita ke mana nih", textEn: "where do we go now", next: "kemana" },
+    ],
+  },
+  // Pilihan 1: dikira tukang parkir.
+  uang2k: {
+    speaker: "kamu",
+    text: "nih bang 2000",
+    textEn: "here, 2000 sir",
+    next: "parkir1",
+  },
+  parkir1: {
+    speaker: "fathir",
+    text: "GUA BUKAN TUKANG PARKIR!",
+    textEn: "I AM NOT A PARKING ATTENDANT!",
+  },
+  // Pilihan 2: dikasih 5000, Fathir malah bicara tidak jelas.
+  uang5k: {
+    speaker: "kamu",
+    text: "nih 5000",
+    textEn: "here, 5000",
+    next: "limaribu1",
+  },
+  limaribu1: {
+    speaker: "fathir",
+    text: "lima ribu?",
+    textEn: "five thousand?",
+    next: "ngaco1",
+  },
+  ngaco1: {
+    speaker: "fathir",
+    text: "AMSSRBLHGSHARKM",
+    textEn: "AMSSRBLHGSHARKM",
+    next: "huh1",
+  },
+  huh1: {
+    speaker: "kamu",
+    text: "huh",
+    textEn: "huh",
+    next: "huh2",
+  },
+  huh2: {
+    speaker: "kamu",
+    text: "ngomong apasih dia",
+    textEn: "what is he even saying",
+  },
+  // Pilihan 3: tanya arah jalan.
+  kemana: {
+    speaker: "kamu",
+    text: "kita ke mana nih",
+    textEn: "where do we go now",
+    next: "sana1",
+  },
+  sana1: {
+    speaker: "fathir",
+    text: "silahkan lanjut ke sana",
+    textEn: "please go on over there",
+    next: "sana2",
+  },
+  sana2: {
+    speaker: "kamu",
+    text: "ke sana mana?",
+    textEn: "over there where?",
+    next: "sana3",
+  },
+  sana3: {
+    speaker: "kamu",
+    text: "kamu pernah ke sini?",
+    textEn: "have you ever been here?",
+    next: "sana4",
+  },
+  sana4: {
+    speaker: "fathir",
+    text: "belum :)",
+    textEn: "no :)",
+  },
+};
+
+// Tujuan cerita setelah naik bis: pemandangan malam di Malang
+// (pemandanganmalam.png). Bis ada di kanan, menghadap kiri, dan tidak bisa
+// dipakai kembali; Fathir berdiri di kiri bis.
+export const MALANG_PLACE: OutdoorPlace = {
+  key: "Malang",
+  bgKey: "malang-bg",
+  bgPath: "/images/pemandanganmalam.png",
+  groundRatio: 0.76,
+  // Muncul persis di depan moncong bis setelah turun.
+  startX: 560,
+  // Tepi kiri membuka scene cerita malam bersama Fathir (MalamScene).
+  left: {
+    label: "lihat pemandangan",
+    labelEn: "see the view",
+    arrow: "◀",
+    targetScene: "MalamStory",
+    // Tulisan panjang: digeser ke kanan supaya tidak terpotong tepi layar.
+    x: 130,
+  },
+  right: { label: "bis", labelEn: "bus" },
+  // Pemain dan Fathir dibuat lebih kecil di sini supaya terasa jauh dan
+  // sepadan dengan bis yang besar.
+  playerScale: 0.75,
+  // Fathir berdiri di depan warung (bukan lagi di rerumputan kiri).
+  npc: { x: 505, name: "Fathir", y: -20, scale: 0.195 },
+  chat: MALANG_CHAT,
+  chapter: { title: "malam meteor", subtitle: "chapter 1" },
+  bus: {
+    // Bis menonjol di kanan map dan terkunci: tidak bisa diajak kembali.
+    // Sebagian badan bis keluar layar di kanan, hanya sisi depan yang tampak,
+    // dan warung di tengah latar tetap kelihatan.
+    x: 800,
+    scale: 0.68,
+    locked: true,
+    // bus1.png aslinya menghadap kanan -> dicerminkan supaya menghadap kiri.
+    flipX: true,
+    options: [],
+  },
 };
 
 function textStyle(
@@ -582,6 +770,14 @@ export default class OutdoorScene extends Phaser.Scene {
   // Obrolan yang sedang berjalan adalah sapaan berita (ditandai selesai
   // begitu kotak dialognya ditutup).
   private pendingNewsTalk = false;
+  // Kertas save melayang di depan muka bis (mode player saja).
+  private paper?: Phaser.GameObjects.Container;
+  private paperPrompt?: Phaser.GameObjects.Container;
+  // Layar judul chapter: pemain belum bisa jalan selagi ini terbuka.
+  private chapterLayer?: Phaser.GameObjects.Container;
+  private chapterOpen = false;
+  private chapterOpenedAt = 0;
+  private chapterClosing = false;
 
   constructor(place: OutdoorPlace) {
     super(place.key);
@@ -589,11 +785,94 @@ export default class OutdoorScene extends Phaser.Scene {
   }
 
   init(data?: { spawnX?: number }): void {
-    this.spawnX = data?.spawnX;
+    // Dimuat dari simpanan: spawn dari simpanan dipakai di sini.
+    this.spawnX = data?.spawnX ?? consumePendingSpawn(this.place.key);
+  }
+
+  // Ladang hijau luas: langit, gunung jauh, dan hamparan sawah bergaris.
+  // Digambar di canvas supaya Malang tetap punya latar selagi gambarnya
+  // belum ada. Filter LINEAR dipasang di create(), jadi tidak terlihat pixel.
+  private ensureFieldBackground(): void {
+    if (this.textures.exists(this.place.bgKey)) return;
+    const w = 1408;
+    const h = 768;
+    const horizon = Math.round(h * 0.56);
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    // Langit: biru muda ke hijau pucat di dekat horizon.
+    const sky = ctx.createLinearGradient(0, 0, 0, horizon);
+    sky.addColorStop(0, "#8ec9e8");
+    sky.addColorStop(1, "#e8f2d6");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, horizon);
+
+    // Gunung jauh (dua lapis, makin dekat makin hijau).
+    const mountain = (baseY: number, peak: number, color: string) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(0, baseY);
+      const steps = 9;
+      for (let i = 0; i <= steps; i++) {
+        const x = (w / steps) * i;
+        const up = i % 2 === 0 ? peak : peak * 0.55;
+        ctx.lineTo(x, baseY - up);
+      }
+      ctx.lineTo(w, baseY);
+      ctx.closePath();
+      ctx.fill();
+    };
+    mountain(horizon + 8, 92, "#9dc0b4");
+    mountain(horizon + 8, 52, "#7cae8c");
+
+    // Hamparan ladang: hijau cerah di horizon, makin tua ke bawah.
+    const field = ctx.createLinearGradient(0, horizon, 0, h);
+    field.addColorStop(0, "#7cc24f");
+    field.addColorStop(1, "#3f7f2f");
+    ctx.fillStyle = field;
+    ctx.fillRect(0, horizon, w, h - horizon);
+
+    // Garis-garis sawah: tipis dan rapat di kejauhan, melebar ke bawah.
+    let y = horizon + 6;
+    let gap = 5;
+    while (y < h) {
+      ctx.strokeStyle = "rgba(30, 82, 24, 0.28)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+      y += gap;
+      gap += 2.4;
+    }
+
+    // Beberapa pohon kecil di garis horizon sebagai penanda jarak.
+    const tree = (x: number, size: number) => {
+      ctx.fillStyle = "#3f6b32";
+      ctx.beginPath();
+      ctx.arc(x, horizon - size * 0.6, size, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#5a4632";
+      ctx.fillRect(x - size * 0.12, horizon - size * 0.6, size * 0.24, size * 0.9);
+    };
+    tree(180, 16);
+    tree(760, 12);
+    tree(1180, 18);
+
+    this.textures.addCanvas(this.place.bgKey, canvas)?.setFilter(
+      Phaser.Textures.FilterMode.LINEAR
+    );
   }
 
   preload(): void {
-    if (!this.textures.exists(this.place.bgKey)) {
+    if (
+      !this.place.proceduralBg &&
+      this.place.bgPath &&
+      !this.textures.exists(this.place.bgKey)
+    ) {
       this.load.image(this.place.bgKey, this.place.bgPath);
     }
     if (this.place.bus && !this.textures.exists("bus-sprite")) {
@@ -630,8 +909,15 @@ export default class OutdoorScene extends Phaser.Scene {
     this.menuIndex = 0;
     this.menuRows = [];
     this.menu = undefined;
+    this.paper = undefined;
+    this.paperPrompt = undefined;
+    this.chapterLayer = undefined;
+    this.chapterOpen = false;
+    this.chapterClosing = false;
 
     // --- Latar: gambar 1408x768 diskalakan selebar dunia ---
+    // Malang belum punya gambar: ladang digambar sendiri di canvas.
+    if (this.place.proceduralBg) this.ensureFieldBackground();
     const source = this.textures
       .get(this.place.bgKey)
       .getSourceImage() as HTMLImageElement;
@@ -698,6 +984,7 @@ export default class OutdoorScene extends Phaser.Scene {
         .image(bus.x, this.groundY + 4, "bus-sprite")
         .setOrigin(0.5, 1)
         .setScale(bus.scale)
+        .setFlipX(!!bus.flipX)
         .setDepth(4);
     }
 
@@ -707,9 +994,12 @@ export default class OutdoorScene extends Phaser.Scene {
       .image(startX, this.groundY, "outdoor-shadow")
       .setOrigin(0.5, 0.5)
       .setDepth(5);
+    const playerScale = this.place.playerScale ?? 1;
+    this.shadow.setScale(playerScale);
     this.player = this.add
       .sprite(startX, this.groundY, PLAYER_KEY_WALK_RIGHT, 0)
       .setOrigin(0.5, 1)
+      .setScale(playerScale)
       .setDepth(6);
 
     // React (tombol Esc di overlay) menyuruh menu bis ditutup, lalu React
@@ -717,6 +1007,15 @@ export default class OutdoorScene extends Phaser.Scene {
     // belakang pause.
     this.game.events.on("ftrman:close-bus-menu", () => {
       if (this.menuOpen) this.closeMenu();
+    });
+
+    // React memberi tahu setelah kertas dipakai buat menyimpan: kertas
+    // hilang dan tidak muncul lagi di sesi ini.
+    this.game.events.on("ftrman:paper-saved", () => {
+      markPaperUsed();
+      this.paper?.destroy();
+      this.paper = undefined;
+      this.paperPrompt?.setVisible(false);
     });
 
     // --- Input ---
@@ -745,6 +1044,9 @@ export default class OutdoorScene extends Phaser.Scene {
     if (this.place.bus) {
       this.busPrompt = this.buildBusPrompt();
       this.buildMenu(this.place.bus);
+      // Kalau simpanan dimuat dan ajakan sudah diterima, kertas langsung
+      // melayang lagi di depan bis (mode player saja).
+      this.maybeSpawnPaper();
     }
 
     // --- Petunjuk di atas pintu ---
@@ -811,7 +1113,7 @@ export default class OutdoorScene extends Phaser.Scene {
           .setOrigin(0, 0.5)
       );
       this.friendPrompt = this.add
-        .container(friend.x + 24, feetY - 64, [
+        .container(friend.x + 24, feetY - this.friend.displayHeight - 18, [
           this.add.image(0, 0, "chat-bubble").setOrigin(0.5, 0.5),
           keyBadge,
         ])
@@ -821,7 +1123,11 @@ export default class OutdoorScene extends Phaser.Scene {
       // Berita TV sudah ditonton tapi Fathir belum membahasnya: begitu pemain
       // keluar rumah, Fathir langsung membuka percakapan (tanpa tekan F).
       // Jeda kecil supaya fade-in scene selesai dulu.
-      if (hasSeenMeteorNews() && !hasFathirNewsTalked()) {
+      if (
+        !this.place.chat &&
+        hasSeenMeteorNews() &&
+        !hasFathirNewsTalked()
+      ) {
         this.time.delayedCall(420, () => {
           if (!this.scene.isActive()) return;
           this.openChat("news0");
@@ -837,6 +1143,123 @@ export default class OutdoorScene extends Phaser.Scene {
     cam.startFollow(this.player, true, 0.12, 0);
     cam.centerOn(this.player.x, worldH / 2);
     cam.fadeIn(320, 0, 0, 0);
+
+    // --- Layar judul chapter (mis. "malam meteor" saat tiba di Malang) ---
+    this.showChapter();
+  }
+
+  // Layar hitam penuh dengan judul chapter. Pemain belum bisa jalan sampai
+  // layar ini memudar (otomatis setelah ±2,3 detik, atau tekan F/Esc).
+  private showChapter(): void {
+    const chapter = this.place.chapter;
+    if (!chapter) return;
+    // Layar judul hanya sekali per tempat: kembali dari scene cerita malam
+    // tidak perlu menampilkan "malam meteor" lagi.
+    if (chaptersShown.has(this.place.key)) return;
+    chaptersShown.add(this.place.key);
+    // Latar hitam dibuat besar sekali (empat kali layar) supaya apa pun
+    // zoom kamera, seluruh layar tetap tertutup. Ukuran aslinya dirapikan
+    // oleh layoutChapter() setelah kamera dihitung.
+    const bg = this.add
+      .rectangle(0, 0, 2400, 1400, 0x000000, 1)
+      .setOrigin(0.5, 0.5);
+    const title = smooth(
+      this.add
+        .text(0, -18, chapter.title, {
+          fontFamily: "Georgia, 'Times New Roman', serif",
+          fontSize: "56px",
+          color: "#f6f1e3",
+        })
+        .setOrigin(0.5, 0.5)
+    );
+    const line = this.add
+      .rectangle(0, 30, 120, 2, 0xf6f1e3, 0.45)
+      .setOrigin(0.5, 0.5);
+    const subtitle = smooth(
+      this.add
+        .text(0, 58, chapter.subtitle, {
+          fontFamily: "Arial, Helvetica, sans-serif",
+          fontSize: "24px",
+          color: "#c9c2b2",
+        })
+        .setOrigin(0.5, 0.5)
+    );
+
+    // Titik (0,0) kontainer = titik tengah layar. Semua isi otomatis di
+    // tengah, dan latar hitam mengikuti ukuran layar di layoutChapter().
+    this.chapterLayer = this.add
+      .container(0, 0, [bg, title, line, subtitle])
+      .setDepth(100);
+    this.chapterOpen = true;
+    this.chapterClosing = false;
+    this.chapterOpenedAt = this.time.now;
+    this.layoutChapter();
+
+    title.setAlpha(0);
+    line.setAlpha(0);
+    subtitle.setAlpha(0);
+    this.tweens.add({
+      targets: [title, line, subtitle],
+      alpha: 1,
+      duration: 700,
+      ease: "Sine.easeOut",
+    });
+    this.time.delayedCall(2300, () => this.closeChapter());
+  }
+
+  // Pasang layar judul tepat di tengah layar dan selebar layar.
+  private layoutChapter(): void {
+    const layer = this.chapterLayer;
+    if (!layer) return;
+    const cam = this.cameras.main;
+    // Hitung ulang area pandang supaya ukurannya sudah benar walau scene
+    // baru dibuat (worldView baru terisi setelah render pertama).
+    cam.preRender();
+    const view = cam.worldView;
+    const w = view.width;
+    const h = view.height;
+    layer.setPosition(view.centerX, view.centerY);
+    const bg = layer.getAt(0) as Phaser.GameObjects.Rectangle;
+    // Sedikit lebih besar dari layar: tidak ada celah di tepi.
+    bg.setSize(w + 12, h + 12);
+  }
+
+  private closeChapter(): void {
+    if (!this.chapterOpen || this.chapterClosing) return;
+    this.chapterClosing = true;
+    const layer = this.chapterLayer;
+    if (!layer) {
+      this.chapterOpen = false;
+      return;
+    }
+    this.tweens.add({
+      targets: layer,
+      alpha: 0,
+      duration: 500,
+      ease: "Sine.easeIn",
+      onComplete: () => {
+        layer.destroy();
+        if (this.chapterLayer === layer) this.chapterLayer = undefined;
+        this.chapterOpen = false;
+        this.chapterClosing = false;
+      },
+    });
+  }
+
+  // Layar judul bisa diloncati: F, Esc, Spasi, atau sentuhan layar.
+  private updateChapter(): void {
+    if (this.chapterClosing) return;
+    // Ikuti kamera: kalau kamera bergeser sedikit, layar hitam tetap menutup.
+    this.layoutChapter();
+    if (this.time.now - this.chapterOpenedAt < 450) return;
+    const skip =
+      Phaser.Input.Keyboard.JustDown(this.keyF) ||
+      Phaser.Input.Keyboard.JustDown(this.keyEsc) ||
+      Phaser.Input.Keyboard.JustDown(this.cursors.space) ||
+      touchInput.interactPressed;
+    if (!skip) return;
+    touchInput.interactPressed = false;
+    this.closeChapter();
   }
 
   // --- Obrolan dengan Fathir ---
@@ -853,14 +1276,20 @@ export default class OutdoorScene extends Phaser.Scene {
     this.showChatNode(start);
   }
 
+  // Isi obrolan tempat ini: MALANG_CHAT di ladang, FATHIR_CHAT di rumah.
+  private get chat(): Record<string, ChatNode> {
+    return this.place.chat ?? FATHIR_CHAT;
+  }
+
   // Sapaan awal obrolan manual (tanpa startId dari ajakan otomatis).
   private defaultChatStart(): string {
+    if (this.place.chat) return "start";
     return hasFathirNewsTalked() ? "help" : "start";
   }
 
   // Gambar satu baris obrolan (kotak di bawah) plus pilihan jawaban kalau ada.
   private showChatNode(id: string): void {
-    const node = FATHIR_CHAT[id];
+    const node = this.chat[id];
     if (!node) {
       this.closeChat();
       return;
@@ -881,8 +1310,8 @@ export default class OutdoorScene extends Phaser.Scene {
     const boxH = 66;
     const boxX = view.centerX - boxW / 2;
     const boxY = view.bottom - boxH - 18;
-    // Potret menempel di tepi atas kiri kotak dialog (sama seperti dialog
-    // kucing Jepri di kamar).
+    // Karakter (potret) berdiri di atas kotak dialog, menempel di tepi atas
+    // kiri kotak, seperti sebelumnya.
     const portraitH = 110;
     const items: Phaser.GameObjects.GameObject[] = [];
 
@@ -1055,7 +1484,7 @@ export default class OutdoorScene extends Phaser.Scene {
 
   // Lanjut ke baris berikutnya / tutup. Diabaikan kalau sedang memilih.
   private advanceChat(): void {
-    const node = FATHIR_CHAT[this.dialogNodeId];
+    const node = this.chat[this.dialogNodeId];
     if (!node || node.choices?.length) return;
     if (this.time.now - this.dialogOpenedAt < 200) return;
     const next = this.resolveChatNext(this.dialogNodeId);
@@ -1069,18 +1498,18 @@ export default class OutdoorScene extends Phaser.Scene {
     if (id === "walk1b") {
       return hasFathirTripAccepted() ? "walk2b" : "busAsk0";
     }
-    return FATHIR_CHAT[id]?.next;
+    return this.chat[id]?.next;
   }
 
   private confirmChatChoice(): void {
-    const node = FATHIR_CHAT[this.dialogNodeId];
+    const node = this.chat[this.dialogNodeId];
     const choice = node?.choices?.[this.dialogChoiceIndex];
     if (!choice) return;
     this.showChatNode(choice.next);
   }
 
   private updateChat(): void {
-    const node = FATHIR_CHAT[this.dialogNodeId];
+    const node = this.chat[this.dialogNodeId];
     if (!node) {
       this.closeChat();
       return;
@@ -1131,6 +1560,70 @@ export default class OutdoorScene extends Phaser.Scene {
     }
     // Jangan langsung buka lagi kalau tombol F masih tertekan.
     this.interactBlockedUntil = this.time.now + 400;
+    // Baru selesai mengobrol: kalau ajakan diterima, kertas save melayang
+    // muncul di depan muka bis.
+    this.maybeSpawnPaper();
+  }
+
+  // Munculkan kertas save melayang di depan muka bis. Syarat: tempat ini
+  // punya bis (scene House), mode player, ajakan Fathir sudah diterima,
+  // dan kertas belum dipakai buat menyimpan di sesi ini.
+  private maybeSpawnPaper(): void {
+    if (this.paper || !this.place.bus || this.place.bus.locked) return;
+    if (!isPlayerMode()) return;
+    if (!hasFathirTripAccepted() || hasPaperUsed()) return;
+    drawSavePaper(this, "save-paper");
+    const startX = this.place.npc?.x ?? PAPER_X;
+    const targetY = this.groundY - PAPER_ABOVE_GROUND;
+    const paperImg = this.add.image(0, 0, "save-paper").setOrigin(0.5, 0.5);
+    paperImg.setInteractive({ useHandCursor: true });
+    paperImg.on("pointerdown", () => this.openSavePaper());
+    const label = smooth(
+      this.add.text(0, 0, t("ambil kertas", "take paper"), textStyle(15, 3)).setOrigin(0.5, 0.5)
+    );
+    const keyHint = smooth(
+      this.add.text(0, 16, "[F]", textStyle(12, 3)).setOrigin(0.5, 0.5).setColor("#ffd08a")
+    );
+    this.paperPrompt = this.add
+      .container(PAPER_X, targetY - 52, [label, keyHint])
+      .setDepth(11)
+      .setVisible(false);
+    // Kertas muncul dari arah Fathir, lalu turun ke depan muka bis.
+    this.paper = this.add
+      .container(startX, targetY - 70, [paperImg])
+      .setDepth(11)
+      .setAlpha(0);
+    // Terbang dari arah Fathir ke depan muka bis, lalu melayang pelan.
+    this.tweens.add({
+      targets: this.paper,
+      x: PAPER_X,
+      y: targetY,
+      alpha: 1,
+      angle: 6,
+      duration: 950,
+      ease: "Sine.easeOut",
+      onComplete: () => {
+        if (!this.paper) return;
+        this.tweens.add({
+          targets: this.paper,
+          y: targetY - 6,
+          angle: -4,
+          duration: 1300,
+          yoyo: true,
+          repeat: -1,
+          ease: "Sine.easeInOut",
+        });
+      },
+    });
+  }
+
+  // Interact kertas: React membuka popup kertas (mode save game).
+  private openSavePaper(): void {
+    this.paperPrompt?.setVisible(false);
+    this.game.events.emit("ftrman:open-save-paper", {
+      scene: this.place.key,
+      spawnX: Math.round(this.player.x),
+    });
   }
 
   // Tulisan tepi + kepala panah + petunjuk [F].
@@ -1171,13 +1664,19 @@ export default class OutdoorScene extends Phaser.Scene {
     }
 
     return this.add
-      .container(x, this.groundY - 130, items)
+      .container(edge.x ?? x, this.groundY - 130, items)
       .setDepth(10)
       .setVisible(false);
   }
 
   update(_time: number, delta: number): void {
     if (this.leaving) return;
+
+    // --- Layar judul chapter masih tampil: pemain belum bisa jalan ---
+    if (this.chapterOpen) {
+      this.updateChapter();
+      return;
+    }
 
     // --- Dialog Fathir terbuka: pemain berhenti, input untuk dialog saja ---
     if (this.dialogOpen) {
@@ -1285,19 +1784,33 @@ export default class OutdoorScene extends Phaser.Scene {
     const nearLeft = this.player.x <= EDGE_ZONE;
     const nearRight = this.player.x >= this.worldW - EDGE_ZONE;
     const bus = this.place.bus;
-    const nearBus = !!bus && Math.abs(this.player.x - BUS_INTERACT_X) <= 110;
+    // Bis terkunci (mis. bis yang sudah membawa pemain ke Malang) tidak
+    // menampilkan petunjuk dan tidak bisa dibuka menunya.
+    const nearBus =
+      !!bus && !bus.locked && Math.abs(this.player.x - BUS_INTERACT_X) <= 110;
     const door = this.place.door;
     const nearDoor = !!door && Math.abs(this.player.x - door.x) <= 44;
     const friend = this.place.npc;
     const nearFriend = !!friend && Math.abs(this.player.x - friend.x) <= 46;
-    // Kalau ada bis, petunjuk kiri diganti petunjuk bis.
-    this.leftPrompt.setVisible(nearLeft && !bus);
+    const nearPaper =
+      !!this.paper && Math.abs(this.player.x - PAPER_X) <= PAPER_NEAR;
+    // Kalau ada bis yang bisa dinaiki, petunjuk kiri diganti petunjuk bis.
+    // Bis terkunci (Malang) tidak punya petunjuk, jadi tulisan tepi kiri tetap ada.
+    const busOwnsLeftEdge = !!bus && !bus.locked;
+    this.leftPrompt.setVisible(nearLeft && !busOwnsLeftEdge);
     this.rightPrompt.setVisible(nearRight);
-    if (nearLeft && !bus) this.leftPrompt.y = this.groundY - 130 + this.bob();
+    if (nearLeft && !busOwnsLeftEdge)
+      this.leftPrompt.y = this.groundY - 130 + this.bob();
     if (nearRight) this.rightPrompt.y = this.groundY - 130 + this.bob();
-    if (bus) this.busPrompt.setVisible(nearBus && !nearDoor);
-    this.doorPrompt?.setVisible(nearDoor);
+    if (bus) this.busPrompt.setVisible(nearBus && !nearDoor && !nearPaper);
+    this.paperPrompt?.setVisible(nearPaper && !nearDoor);
     this.friendPrompt?.setVisible(nearFriend && !nearDoor);
+    // Petunjuk pintu rumah (mis. "masuk rumah" + [F]) selalu ikut posisi
+    // pemain; sebelumnya petunjuk ini dibuat tapi tidak pernah ditampilkan.
+    if (this.doorPrompt) {
+      this.doorPrompt.setVisible(nearDoor);
+      if (nearDoor) this.doorPrompt.y = this.place.door!.promptY + this.bob();
+    }
 
     if (
       Phaser.Input.Keyboard.JustDown(this.keyF) ||
@@ -1306,6 +1819,10 @@ export default class OutdoorScene extends Phaser.Scene {
       touchInput.interactPressed = false;
       if (nearDoor && door) {
         this.goTo(door.targetScene, door.spawnX);
+        return;
+      }
+      if (nearPaper) {
+        this.openSavePaper();
         return;
       }
       if (nearFriend && this.time.now >= this.interactBlockedUntil) {

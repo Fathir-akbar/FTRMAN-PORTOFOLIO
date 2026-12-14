@@ -40,3 +40,52 @@ export const hasWalkTalked = () => walkTalked;
 export const markWalkTalked = () => {
   walkTalked = true;
 };
+
+// ===== Snapshot untuk Save Game =====
+// Semua flag cerita di atas dibungkus jadi satu bentuk polos supaya bisa
+// disimpan ke localStorage (lihat saveData.ts), lalu dipasang lagi saat
+// simpanan dimuat. Guest tidak pernah membaca/menulis ini.
+
+export type ProgressSnapshot = {
+  meteorNewsSeen: boolean;
+  fathirNewsTalked: boolean;
+  fathirTripAccepted: boolean;
+  walkTalked: boolean;
+};
+
+export const freshProgress = (): ProgressSnapshot => ({
+  meteorNewsSeen: false,
+  fathirNewsTalked: false,
+  fathirTripAccepted: false,
+  walkTalked: false,
+});
+
+export const snapshotProgress = (): ProgressSnapshot => ({
+  meteorNewsSeen,
+  fathirNewsTalked,
+  fathirTripAccepted,
+  walkTalked,
+});
+
+// Pasang simpanan ke flag yang sedang berjalan. Game baru selalu mulai
+// dari snapshot kosong, jadi pasang snapshot kosong = reset total.
+export const applyProgress = (snap: ProgressSnapshot) => {
+  meteorNewsSeen = !!snap.meteorNewsSeen;
+  fathirNewsTalked = !!snap.fathirNewsTalked;
+  fathirTripAccepted = !!snap.fathirTripAccepted;
+  walkTalked = !!snap.walkTalked;
+};
+
+// Kertas save sudah dipakai sekali di sesi ini? Dipakai scene luar supaya
+// kertas melayang tidak muncul dua kali setelah disimpan.
+let paperUsed = false;
+
+export const hasPaperUsed = () => paperUsed;
+
+export const markPaperUsed = () => {
+  paperUsed = true;
+};
+
+export const resetPaperUsed = () => {
+  paperUsed = false;
+};

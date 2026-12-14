@@ -9,6 +9,15 @@ import {
 } from "../gallery-store";
 import { tt, useLang, setLang, type Lang } from "../lang";
 import { touchInput, resetTouchInput } from "../game/touchInput";
+import {
+  createSave,
+  isPlayerMode,
+  listSaves,
+  nextSaveName,
+  overwriteSave,
+  type SaveSlot,
+} from "../game/saveData";
+import { snapshotProgress } from "../game/progress";
 
 // Overlay fullscreen buat mini game Phaser. Phaser di-dynamic import
 // begitu overlay dibuka pertama kali — gak nambah bundle halaman utama.
@@ -40,6 +49,9 @@ const SCENE_KEYS = [
   "FtrmanRoom",
   "House",
   "Sawah",
+  "Malang",
+  "MalangStory",
+  "MalamStory",
   "Kota",
   "Sekolah",
   "Lorong",
@@ -74,7 +86,7 @@ const SKILL_ITEMS: { name: string; level: number }[] = [
 // Isi aplikasi Galeri Web: projek bawaan + projek hasil upload dari
 // halaman /upload-galeri (database bersama, lihat gallery-store).
 
-type GameOverlayProps = { onClose: () => void };
+type GameOverlayProps = { onClose: () => void; startSceneKey?: string };
 
 type ChromeAddressResult = { url: string } | { error: string };
 
@@ -111,7 +123,7 @@ function resolveChromeAddress(address: string, lang: Lang): ChromeAddressResult 
   }
 }
 
-export default function GameOverlay({ onClose }: GameOverlayProps) {
+export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps) {
   const lang = useLang();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const chromeAddressRef = useRef<HTMLInputElement | null>(null);
@@ -130,6 +142,13 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
   // Popup TV (hanya bisa dibuka setelah TV di kamar menyala)
   const [tvOpen, setTvOpen] = useState(false);
   const [computerOpen, setComputerOpen] = useState(false);
+  // Popup kertas save: scene mengirim scene+spawnX saat kertas diambil.
+  const [savePaper, setSavePaper] = useState<{ scene: string; spawnX?: number } | null>(null);
+  // Nama simpanan tidak diketik pemain: game yang memberi nama otomatis
+  // ("malam meteor", lalu "malam meteor 2", dst.).
+  const [saveName, setSaveName] = useState(nextSaveName());
+  const [saveSlots, setSaveSlots] = useState<SaveSlot[]>([]);
+  const [savedNote, setSavedNote] = useState("");
   const [explorerOpen, setExplorerOpen] = useState(false);
   const [chromeOpen, setChromeOpen] = useState(false);
   // Desktop Windows: aplikasi yang lagi kebuka + panel Start
@@ -162,7 +181,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
       cancelled = true;
     };
   }, [openApp]);
-  const anyPopupOpen = aboutOpen || computerOpen || tvOpen || pauseOpen;
+  const anyPopupOpen = aboutOpen || computerOpen || tvOpen || pauseOpen || !!savePaper;
   // Scene aktif terakhir yang dilaporkan scene Phaser. Pause/resume harus
   // menyentuh scene ini, bukan selalu FtrmanRoom: kalau pemain lagi di luar
   // rumah (House/Sawah), pause di FtrmanRoom tidak berpengaruh dan scene
@@ -300,7 +319,9 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
           setPauseOpen(true);
           return;
         }
-        if (aboutOpen) {
+        if (savePaper) {
+          setSavePaper(null);
+        } else if (aboutOpen) {
           setAboutOpen(false);
         } else if (tvOpen) {
           closeTv();
@@ -362,8 +383,27 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
     startOpen,
     preview,
     tvOpen,
+    savePaper,
     closeTv,
   ]);
+
+  // Simpan keadaan sekarang: baru (nama dari kertas) atau timpa slot lama.
+  const saveToSlot = (existingId?: string) => {
+    if (!savePaper || !isPlayerMode()) return;
+    const progress = snapshotProgress();
+    if (existingId) {
+      overwriteSave(existingId, savePaper.scene, savePaper.spawnX, progress);
+    } else {
+      createSave(saveName, savePaper.scene, savePaper.spawnX, progress);
+    }
+    setSaveSlots(listSaves());
+    setSavedNote(tt(lang, "Tersimpan.", "Saved."));
+    gameRef.current?.events.emit("ftrman:paper-saved");
+    window.setTimeout(() => {
+      setSavePaper(null);
+      setSavedNote("");
+    }, 450);
+  };
 
   // Buka aplikasi desktop (pratinjau yang lagi kebuka ikut ditutup)
   const openApplication = (app: "gallery" | "skills") => {
@@ -456,7 +496,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
         import("../game/FtrmanRoomScene"),
       ]);
       if (cancelled || !hostRef.current) return;
-      const game = createFtrmanRoomGame(hostRef.current) as GameHandle;
+      const game = createFtrmanRoomGame(hostRef.current, startSceneKey) as GameHandle;
       gameRef.current = game;
       // Scene minta popup dibuka saat player berinteraksi dengan objek.
       game.events.on("ftrman:bus-menu", (open: boolean) => setBusMenuOpen(open));
@@ -466,6 +506,17 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
       game.events.on("ftrman:open-about", () => openPopup("about"));
       game.events.on("ftrman:open-tv", () => openPopup("tv"));
       game.events.on("ftrman:open-computer", () => openPopup("computer"));
+      game.events.on(
+        "ftrman:open-save-paper",
+        (data: { scene: string; spawnX?: number }) => {
+          if (!isPlayerMode()) return;
+          setSavePaper(data);
+          setSaveName(nextSaveName());
+          setSaveSlots(listSaves());
+          setSavedNote("");
+          popupOpenedAtRef.current = performance.now();
+        }
+      );
     })();
 
     return () => {
@@ -527,7 +578,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
       )}
 
       {/* ===== Tombol F HP saat popup terbuka: tekan F untuk menutup ===== */}
-      {!showControlsIntro && (aboutOpen || tvOpen || computerOpen) && (
+      {!showControlsIntro && (aboutOpen || tvOpen || computerOpen || savePaper) && (
         <button
           type="button"
           className="game-touch-btn game-touch-f-close"
@@ -538,6 +589,7 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
             // Popup dibuka scene; tap ini menutup popup yang sedang terbuka.
             if (aboutOpen) setAboutOpen(false);
             else if (tvOpen) closeTv();
+            else if (savePaper) setSavePaper(null);
             else if (computerOpen) setComputerOpen(false);
           }}
         >
@@ -703,6 +755,83 @@ export default function GameOverlay({ onClose }: GameOverlayProps) {
               ))}
             </div>
             <p className="game-popup-key">{tt(lang, "[F] tutup · klik luar juga bisa", "[F] close · click outside also works")}</p>
+          </div>
+        </div>
+      )}
+
+      {/* ===== Kertas save: kertas melayang terbuka jadi mode simpan ===== */}
+      {savePaper && (
+        <div
+          className="game-popup"
+          role="dialog"
+          aria-modal="true"
+          aria-label={tt(lang, "Save Game", "Save Game")}
+          onClick={() => {
+            if (performance.now() - popupOpenedAtRef.current > 600)
+              setSavePaper(null);
+          }}
+        >
+          <div className="game-save-paper" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className="game-save-paper-close"
+              onClick={() => setSavePaper(null)}
+              aria-label={tt(lang, "Tutup kertas", "Close paper")}
+            >
+              ✕
+            </button>
+            <p className="game-save-paper-title">
+              {tt(lang, "SAVE GAME", "SAVE GAME")}
+            </p>
+            <p className="game-save-paper-note">
+              {tt(lang, "Simpan sekarang. Lain kali kamu bisa lanjut dari sini, tidak dari awal lagi.", "Save now. Next time you can continue from here, not from the start again.")}
+            </p>
+            <div className="game-save-paper-form">
+              <p className="game-save-paper-label">
+                {tt(lang, "Nama simpanan", "Save name")}
+              </p>
+              <p className="game-save-paper-name">{saveName}</p>
+              <button
+                type="button"
+                className="game-save-paper-submit"
+                onClick={() => saveToSlot()}
+              >
+                {tt(lang, "Simpan", "Save")}
+              </button>
+            </div>
+            {savedNote && (
+              <p className="game-save-paper-saved" role="status">
+                {savedNote}
+              </p>
+            )}
+            {saveSlots.length > 0 && (
+              <div className="game-save-paper-old">
+                <p className="game-save-paper-old-title">
+                  {tt(lang, "Timpa simpanan lama:", "Overwrite an old save:")}
+                </p>
+                <ul>
+                  {saveSlots.map((slot) => (
+                    <li key={slot.id}>
+                      <span className="game-save-paper-old-name">
+                        {slot.name}
+                        <small>
+                          {new Date(slot.updatedAt).toLocaleString(lang === "en" ? "en-US" : "id-ID")}
+                        </small>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => saveToSlot(slot.id)}
+                      >
+                        {tt(lang, "Timpa", "Overwrite")}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <p className="game-save-paper-hint">
+              {tt(lang, "[F] / ESC tutup · klik luar juga bisa", "[F] / ESC close · click outside also works")}
+            </p>
           </div>
         </div>
       )}

@@ -11,6 +11,18 @@ import Preloader from "./components/Preloader";
 import Reveal from "./components/Reveal";
 import WarpText from "./components/WarpText";
 import { tt, useLang } from "./lang";
+import {
+  deleteSave,
+  listSaves,
+  setGameMode,
+  setPendingStart,
+  type SaveSlot,
+} from "./game/saveData";
+import {
+  applyProgress,
+  freshProgress,
+  resetPaperUsed,
+} from "./game/progress";
 
 const SOCIALS = [
   {
@@ -55,6 +67,14 @@ export default function Home() {
   );
   const [manualDark, setManualDark] = useState<boolean | null>(null);
   const [gameOpen, setGameOpen] = useState(false);
+  // Popup pilihan mode: null = tertutup, guestConfirm = peringatan mode guest,
+  // player = daftar simpanan.
+  const [modeMenu, setModeMenu] = useState<
+    null | "choose" | "guestConfirm" | "player"
+  >(null);
+  const [saves, setSaves] = useState<SaveSlot[]>([]);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [startSceneKey, setStartSceneKey] = useState<string | undefined>(undefined);
   const darkMode = manualDark ?? systemDark;
 
   return (
@@ -103,7 +123,11 @@ export default function Home() {
         {/* Tombol masuk mini game (pixel style) */}
         <button
           type="button"
-          onClick={() => setGameOpen(true)}
+          onClick={() => {
+            setSaves(listSaves());
+            setConfirmDeleteId(null);
+            setModeMenu("choose");
+          }}
           className="pixel-btn game-start-btn relative z-20 mt-8"
         >
           ▶ START
@@ -148,7 +172,203 @@ export default function Home() {
       <Footer />
       <BackToTop darkMode={darkMode} />
       {/* Mini game FTRMAN — overlay fullscreen, dibuka dr tombol START */}
-      {gameOpen && <GameOverlay onClose={() => setGameOpen(false)} />}
+      {modeMenu && (
+        <div
+          className="game-mode-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label={tt(lang, "Pilih cara main", "Choose how to play")}
+          onClick={() => setModeMenu(null)}
+        >
+          <div className="game-mode-card" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className="game-mode-close"
+              onClick={() => setModeMenu(null)}
+              aria-label={tt(lang, "Tutup", "Close")}
+            >
+              ✕
+            </button>
+            {modeMenu === "choose" ? (
+              <>
+                <h2 className="game-mode-title">
+                  {tt(lang, "Main sebagai apa?", "Play as?")}
+                </h2>
+                <div className="game-mode-actions">
+                  <button
+                    type="button"
+                    className="game-mode-btn"
+                    onClick={() => setModeMenu("guestConfirm")}
+                  >
+                    <span className="game-mode-btn-name">
+                      {tt(lang, "Play as Guest", "Play as Guest")}
+                    </span>
+                    <span className="game-mode-btn-note">
+                      {tt(lang, "Buat lihat portofolio. Tanpa Save Game.", "To view the portfolio. No Save Game.")}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="game-mode-btn game-mode-btn-primary"
+                    onClick={() => {
+                      setSaves(listSaves());
+                      setConfirmDeleteId(null);
+                      setModeMenu("player");
+                    }}
+                  >
+                    <span className="game-mode-btn-name">
+                      {tt(lang, "Play as Player", "Play as Player")}
+                    </span>
+                    <span className="game-mode-btn-note">
+                      {tt(lang, "Bisa Save Game, lanjut dari simpanan terakhir.", "Can save the game and continue from a save.")}
+                    </span>
+                  </button>
+                </div>
+              </>
+            ) : modeMenu === "guestConfirm" ? (
+              <>
+                <h2 className="game-mode-title">
+                  {tt(lang, "Apakah kamu yakin?", "Are you sure?")}
+                </h2>
+                <p className="game-mode-warn">
+                  {tt(
+                    lang,
+                    "Jika kamu menggunakan guest, permainan tidak akan pernah bisa di save.",
+                    "If you play as guest, the game can never be saved."
+                  )}
+                </p>
+                <div className="game-mode-actions">
+                  <button
+                    type="button"
+                    className="game-mode-btn game-mode-btn-primary"
+                    onClick={() => {
+                      setGameMode("guest");
+                      applyProgress(freshProgress());
+                      resetPaperUsed();
+                      setPendingStart(null);
+                      setStartSceneKey(undefined);
+                      setModeMenu(null);
+                      setGameOpen(true);
+                    }}
+                  >
+                    <span className="game-mode-btn-name">
+                      {tt(lang, "Ya, main sebagai Guest", "Yes, play as Guest")}
+                    </span>
+                    <span className="game-mode-btn-note">
+                      {tt(lang, "Tanpa Save Game.", "No Save Game.")}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="game-mode-btn"
+                    onClick={() => setModeMenu("choose")}
+                  >
+                    <span className="game-mode-btn-name">
+                      {tt(lang, "Batal", "Cancel")}
+                    </span>
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <h2 className="game-mode-title">
+                  {tt(lang, "Simpanan kamu", "Your saves")}
+                </h2>
+                <div className="game-mode-actions">
+                  <button
+                    type="button"
+                    className="game-mode-btn game-mode-btn-primary"
+                    onClick={() => {
+                      setGameMode("player");
+                      applyProgress(freshProgress());
+                      resetPaperUsed();
+                      setPendingStart(null);
+                      setStartSceneKey(undefined);
+                      setModeMenu(null);
+                      setGameOpen(true);
+                    }}
+                  >
+                    <span className="game-mode-btn-name">
+                      {tt(lang, "New Game", "New Game")}
+                    </span>
+                    <span className="game-mode-btn-note">
+                      {tt(lang, "Mulai dari awal di kamar.", "Start over in the room.")}
+                    </span>
+                  </button>
+                  {saves.length === 0 ? (
+                    <p className="game-mode-empty">
+                      {tt(lang, "Belum ada simpanan. Mainkan sebagai Player dulu, lalu ambil kertas melayang di depan bis setelah ngobrol dengan Fathir buat menyimpan.", "No saves yet. Play as Player first, then take the floating paper in front of the bus after talking to Fathir to save.")}
+                    </p>
+                  ) : (
+                    saves.map((save) => (
+                      <div key={save.id} className="game-mode-save">
+                        <div className="game-mode-save-info">
+                          <span className="game-mode-save-name">{save.name}</span>
+                          <span className="game-mode-save-meta">
+                            {new Date(save.updatedAt).toLocaleString(lang === "en" ? "en-US" : "id-ID")}
+                            {" · "}
+                            {save.scene === "House"
+                              ? tt(lang, "Depan rumah", "House front")
+                              : save.scene}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="game-mode-save-play"
+                          onClick={() => {
+                            setGameMode("player");
+                            applyProgress(save.progress);
+                            resetPaperUsed();
+                            setPendingStart({
+                              scene: save.scene,
+                              spawnX: save.spawnX,
+                            });
+                            setStartSceneKey(save.scene);
+                            setModeMenu(null);
+                            setGameOpen(true);
+                          }}
+                        >
+                          {tt(lang, "Mainkan", "Play")}
+                        </button>
+                        <button
+                          type="button"
+                          className="game-mode-save-delete"
+                          onClick={() => {
+                            if (confirmDeleteId === save.id) {
+                              deleteSave(save.id);
+                              setSaves(listSaves());
+                              setConfirmDeleteId(null);
+                            } else {
+                              setConfirmDeleteId(save.id);
+                            }
+                          }}
+                        >
+                          {confirmDeleteId === save.id
+                            ? tt(lang, "Yakin hapus?", "Sure?")
+                            : tt(lang, "Hapus", "Delete")}
+                        </button>
+                      </div>
+                    ))
+                  )}
+                  <button
+                    type="button"
+                    className="game-mode-back"
+                    onClick={() => setModeMenu("choose")}
+                  >
+                    ← {tt(lang, "Kembali", "Back")}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+      {gameOpen && (
+        <GameOverlay
+          onClose={() => setGameOpen(false)}
+          startSceneKey={startSceneKey}
+        />
+      )}
     </main>
   );
 }

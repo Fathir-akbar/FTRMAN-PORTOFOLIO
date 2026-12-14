@@ -20,15 +20,23 @@
 import Phaser from "phaser";
 import OutdoorScene, {
   HOUSE_PLACE,
+  MALANG_PLACE,
   SAWAH_PLACE,
   drawChatBubble,
 } from "./OutdoorScene";
+import MalangStoryScene from "./MalangScene";
+import MalamStoryScene from "./MalamScene";
 import CityScene from "./CityScene";
 import SchoolScene from "./SchoolScene";
 import LorongScene from "./LorongScene";
 import { hasWalkTalked, markMeteorNewsSeen } from "./progress";
 import { touchInput } from "./touchInput";
 import { subscribeLang, t } from "../lang";
+
+// Berapa kali pemain sudah ngobrol dengan Jepri. Pada obrolan ke-6 Jepri
+// bicara seperti manusia (dialog rahasia), lalu hitungan mulai dari nol lagi.
+let jepriTalkCount = 0;
+const JEPRI_SECRET_TALK = 6;
 
 // Gambar berita TV sesuai bahasa aktif: Indonesia atau Inggris.
 const tvNewsImagePath = () =>
@@ -378,7 +386,7 @@ function drawBed(scene: Phaser.Scene, key: string): void {
   // Lipatan selimut di ujung kaki
   g.fillStyle(0x4d8f86, 1);
   g.fillRect(112, 18, 16, 15);
-  // Kucingnya pakai gambar public/images/cat.png (ditempel di create())
+  // Kucingnya pakai gambar public/images/mujaer.png (ditempel di create())
   g.generateTexture(key, 132, 46);
   g.destroy();
 }
@@ -576,8 +584,8 @@ export default class FtrmanRoomScene extends Phaser.Scene {
     this.load.image("about-photo", "/images/about-me-FTRMAN.png");
     // Wallpaper Windows buat layar monitor di meja
     this.load.image("win-wallpaper", "/images/win11-monitor.png");
-    // Kucing yang duduk di kasur
-    this.load.image("cat-sitting", "/images/cat-sitting.png");
+    // Kucing Jepri di kasur (sekaligus potretnya di kotak dialog)
+    this.load.image("jepri-cat", "/images/mujaer.png");
     // Foto-foto yang dipajang di atas kasur
     this.load.image("cat-poster-image", "/images/catfoto.png");
     this.load.image("samurai-poster-image", "/images/samurai.png");
@@ -716,15 +724,16 @@ export default class FtrmanRoomScene extends Phaser.Scene {
     // --- Properti lantai (kiri -> kanan) ---
     this.add.image(RUG_X, FLOOR_Y, "rug").setOrigin(0.5, 0).setDepth(3);
     this.add.image(BED_X, FLOOR_Y, "bed").setOrigin(0.5, 1).setDepth(4);
-    // Kucing duduk di atas selimut kasur
+    // Kucing berbaring di atas selimut kasur. Gambar mujaer.png lebarnya 3:2,
+    // jadi ukurannya ikut rasio itu (tidak dipaksa kotak).
     this.add
-      .image(BED_X + 18, FLOOR_Y - 16, "cat-sitting")
+      .image(BED_X + 18, FLOOR_Y - 14, "jepri-cat")
       .setOrigin(0.5, 1)
-      .setDisplaySize(24, 26)
+      .setDisplaySize(58, 39)
       .setDepth(4.3);
     // Nama kucing kecil tepat di atas kucing.
     const catName = this.add
-      .text(BED_X + 18, FLOOR_Y - 44, "jepri", {
+      .text(BED_X + 18, FLOOR_Y - 54, "jepri", {
         fontFamily: "Arial, Helvetica, sans-serif",
         fontSize: "7px",
         color: "#ffffff",
@@ -1090,9 +1099,26 @@ export default class FtrmanRoomScene extends Phaser.Scene {
   }
 
   // Percakapan dengan kucing Jepri saat diinteract: Jepri duluan, lalu dibalas FTRMAN.
+  // Obrolan ke-6 memunculkan dialog rahasia (Jepri bisa ngomong), lalu normal lagi.
   private showCatDialog(): void {
+    jepriTalkCount += 1;
+    if (jepriTalkCount >= JEPRI_SECRET_TALK) {
+      jepriTalkCount = 0;
+      this.showDialogSequence([
+        { speaker: "jepri", text: "KENAPA SIH", portraitKey: "jepri-cat" },
+        { speaker: "FTRMAN", text: "LAH...", portraitKey: "ftrman-action" },
+        {
+          speaker: "FTRMAN",
+          text: t("bisa ngomong dia???", "it can talk???"),
+          portraitKey: "ftrman-action",
+        },
+        { speaker: "jepri", text: ";-;", portraitKey: "jepri-cat" },
+        { speaker: "jepri", text: t("ketahuan", "busted"), portraitKey: "jepri-cat" },
+      ]);
+      return;
+    }
     this.showDialogSequence([
-      { speaker: "jepri", text: "meow", portraitKey: "cat-sitting" },
+      { speaker: "jepri", text: "meow", portraitKey: "jepri-cat" },
       { speaker: "FTRMAN", text: "...", portraitKey: "ftrman-action" },
       { speaker: "FTRMAN", text: "miauw?", portraitKey: "ftrman-action" },
     ]);
@@ -1147,14 +1173,26 @@ export default class FtrmanRoomScene extends Phaser.Scene {
     const portraitX = boxX + 6;
     const isFtrman =
       line.portraitKey === "ftrman-action" || !line.portraitKey;
+    // Kucing diturunkan sedikit lagi supaya kepalanya tidak terlalu tinggi
+    // di atas kotak dialog.
+    const portraitY = isFtrman
+      ? boxY
+      : line.portraitKey === "jepri-cat"
+      ? boxY + 14
+      : boxY + 4;
     const portrait = this.add.image(
       portraitX,
-      isFtrman ? boxY : boxY + 4,
+      portraitY,
       line.portraitKey ?? "ftrman-action"
     );
     portrait.setOrigin(0, 1); // sisi bawah gambar nempel di tepi atas kotak
     let portraitW = 44;
     let portraitH = 44;
+    // Kucing mujaer.png melebar (3:2): pakai tinggi kecil, lebar ikut rasio.
+    if (line.portraitKey === "jepri-cat") {
+      portraitH = 40;
+      portraitW = Math.round(portraitH * (portrait.width / portrait.height));
+    }
     // FTRMAN utuh: tidak di-crop, rasio asli 1:1 dipertahankan (44x44).
     portrait.setDisplaySize(portraitW, portraitH);
     portrait.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
@@ -1291,8 +1329,40 @@ export default class FtrmanRoomScene extends Phaser.Scene {
 }
 
 // Factory game: dipanggil dari React (client) begitu overlay dibuka.
-export const createFtrmanRoomGame = (parent: HTMLElement): Phaser.Game =>
-  new Phaser.Game({
+// Mode player yang memuat simpanan membuka scene simpanannya duluan;
+// mode lain (guest / game baru) selalu mulai dari kamar.
+export const createFtrmanRoomGame = (
+  parent: HTMLElement,
+  startSceneKey?: string
+): Phaser.Game => {
+  const allScenes: Phaser.Types.Scenes.SceneType[] = [
+    FtrmanRoomScene,
+    new OutdoorScene(HOUSE_PLACE),
+    new OutdoorScene(SAWAH_PLACE),
+    new OutdoorScene(MALANG_PLACE),
+    MalangStoryScene,
+    MalamStoryScene,
+    CityScene,
+    SchoolScene,
+    LorongScene,
+  ];
+  // Cari scene tujuan di daftar, lalu taruh di urutan pertama supaya
+  // Phaser langsung membukanya. Key scene = nama kelas / key konstruktor.
+  const keyOfScene = (s: Phaser.Types.Scenes.SceneType) =>
+    typeof s === "function"
+      ? s.name
+      : (s as Phaser.Scene).sys?.settings?.key ?? s.constructor.name;
+  let orderedScenes = allScenes;
+  if (startSceneKey) {
+    const found = allScenes.find((s) => keyOfScene(s) === startSceneKey);
+    if (found) {
+      orderedScenes = [
+        found,
+        ...allScenes.filter((s) => s !== found),
+      ];
+    }
+  }
+  return new Phaser.Game({
     type: Phaser.AUTO,
     parent,
     width: GAME_W,
@@ -1306,17 +1376,11 @@ export const createFtrmanRoomGame = (parent: HTMLElement): Phaser.Game =>
         capture: [],
         target: window,
       },
-    }, 
+    },
     scale: {
       mode: Phaser.Scale.FIT,
       autoCenter: Phaser.Scale.CENTER_BOTH,
     },
-    scene: [
-      FtrmanRoomScene,
-      new OutdoorScene(HOUSE_PLACE),
-      new OutdoorScene(SAWAH_PLACE),
-      CityScene,
-      SchoolScene,
-      LorongScene,
-    ],
+    scene: orderedScenes,
   });
+};
