@@ -10,16 +10,30 @@
 
 import Phaser from "phaser";
 import {
+  hasF4IntroDone,
   hasFathirNewsTalked,
   hasFathirTripAccepted,
+  hasMeteorFallen,
   hasPaperUsed,
+  hasPaper2Used,
   hasSeenMeteorNews,
+  hasSwordHeld,
+  hasWakeUpShown,
+  hasZombieDefeated,
+  markF4IntroDone,
   markFathirNewsTalked,
   markFathirTripAccepted,
   markPaperUsed,
+  markPaper2Used,
+  markSwordHeld,
+  markWakeUpShown,
+  markZombieDefeated,
   markWalkTalked,
 } from "./progress";
-import { consumePendingSpawn, isPlayerMode } from "./saveData";
+import {
+  consumePendingSpawn,
+  isPlayerMode,
+} from "./saveData";
 import { touchInput } from "./touchInput";
 import { t } from "../lang";
 import { type Typewriter, typeText } from "./typewriter";
@@ -47,6 +61,94 @@ const PLAYER_SHEETS = [
   PLAYER_KEY_RUN_RIGHT,
   PLAYER_KEY_RUN_LEFT,
 ];
+
+// Animasi FTRMAN terbangun di TempatKosong (ftrmanbangun.png): semua pose
+// tidur sampai berdiri digambar berjajar dalam satu gambar. Jarak antarpose
+// tidak rata dan ada 9 pose, jadi potongan grid tetap akan memotong badan.
+// Karena itu batas tiap pose dicari dari kolom kosongnya (buildWakeFrames);
+// file gambarnya tidak diubah sama sekali. Animasi berhenti di frame 8
+// (pose ke-8 dari 1, indeks 7): tingginya 137 px (y 124-260) dan tengah
+// badannya 24,2 px dari tepi kiri potongannya. Pose ke-9 (berdiri penuh)
+// tidak dipakai. Frame berdiri karakter normal (hero-walk-right frame 0)
+// tingginya 79 px dan badannya di tengah frame 64 px. Skala bangun
+// disamakan ke tinggi 79 px itu, lalu frame 8 ditaruh pas di posisi pemain
+// (kaki dan tengah badan), supaya langsung nyambung ke karakter diam utama
+// saat animasi selesai.
+const WAKE_KEY = "ftrman-bangun";
+// Frame 8 (pose ke-8 dari 1, indeks 7): animasi berhenti di sini, lalu
+// langsung ganti ke karakter diam utama. Pose ke-9 tidak dipakai.
+const WAKE_LAST_FRAME = 7;
+const WAKE_FRAME8_H = 137;
+const WAKE_FRAME8_CENTER_REL_X = 24.2;
+const WAKE_STANDING_HERO_H = 79;
+// Lama FTRMAN tergeletak tidur sebelum mulai bangun (ms).
+const WAKE_SLEEP_MS = 3000;
+// Jeda tampil tiap pose saat bangun (pose 1 sampai frame 8). Makin besar
+// makin pelan: bangunnya dibuat lambat dan berat, bukan loncat cepat.
+const WAKE_STEP_MS = [600, 650, 700, 700, 750, 850, 900];
+// Batas bawah karakter di gambar asli (px dari atas gambar 360): tiap pose
+// kakinya mentok di y \u00b1260-265, jadi sprite digeser turun sebesar ini
+// supaya kaki benar-benar menyentuh garis tanah (bukan melayang).
+const WAKE_FLOOR_Y = 262;
+// Jumlah pose hasil potongan gambar bangun (dibangun ulang tiap sesi
+// game baru, karena tekstur Phaser dibuang saat game ditutup).
+let wakePoseCount = 0;
+
+// Cari batas tiap pose dari kolom kosong gambarnya, lalu daftarkan tiap
+// pose sebagai frame tekstur sendiri ("wake0", "wake1", ...). Pose
+// dipisahkan celah kolom kosong selebar >= 4 px; badan sendiri tidak
+// punya celah selebar itu di tengahnya.
+function buildWakeFrames(scene: Phaser.Scene): number {
+  const texture = scene.textures.get(WAKE_KEY);
+  // Pose sudah dipotong di sesi game ini? Pakai saja, tidak dipotong ulang.
+  // Pengecekan ke tekstur, bukan variabel luar, karena variabel luar tidak
+  // ikut hilang saat game ditutup lalu dibuka lagi.
+  if (texture.has("wake0")) {
+    let count = 0;
+    while (texture.has(`wake${count}`)) count++;
+    wakePoseCount = count;
+    return count;
+  }
+  const src = texture.getSourceImage() as HTMLImageElement;
+  const w = src.width;
+  const h = src.height;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return 0;
+  ctx.drawImage(src, 0, 0);
+  const data = ctx.getImageData(0, 0, w, h).data;
+  const colHas: boolean[] = [];
+  for (let y = 0; y < h; y++) {
+    const row = y * w * 4;
+    for (let x = 0; x < w; x++) {
+      if (data[row + x * 4 + 3] > 10) colHas[x] = true;
+    }
+  }
+  const segments: Array<[number, number]> = [];
+  let start = -1;
+  let last = -1;
+  let gap = 0;
+  for (let x = 0; x < w; x++) {
+    if (colHas[x]) {
+      if (start < 0) start = x;
+      last = x;
+      gap = 0;
+    } else if (start >= 0 && ++gap >= 4) {
+      segments.push([start, last]);
+      start = -1;
+      gap = 0;
+    }
+  }
+  if (start >= 0) segments.push([start, last]);
+  const poses = segments.filter(([a, b]) => b - a + 1 >= 20);
+  poses.forEach(([a, b], i) => {
+    texture.add(`wake${i}`, 0, a, 0, b - a + 1, h);
+  });
+  wakePoseCount = poses.length;
+  return wakePoseCount;
+}
 
 export type EdgePrompt = {
   label: string;
@@ -140,6 +242,198 @@ export function drawChatBubble(scene: Phaser.Scene, key: string): void {
   g.destroy();
 }
 
+// Potret dialog F4: bulatan gelap dengan cincin biru muda dan tulisan
+// "F4", plus garis-garis suara kecil. Digambar sendiri di canvas supaya
+// tidak perlu file gambar baru.
+function buildF4Portrait(scene: Phaser.Scene): void {
+  if (scene.textures.exists("f4-portrait")) return;
+  const size = 160;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  // Latar gelap.
+  const bg = ctx.createRadialGradient(80, 80, 10, 80, 80, 90);
+  bg.addColorStop(0, "#1b2b3a");
+  bg.addColorStop(1, "#080c14");
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, size, size);
+  // Cincin cahaya.
+  ctx.strokeStyle = "#8fe7ff";
+  ctx.globalAlpha = 0.75;
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(80, 80, 56, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.globalAlpha = 0.28;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(80, 80, 68, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  // Tulisan F4.
+  ctx.fillStyle = "#dff6ff";
+  ctx.font = "bold 54px Arial, Helvetica, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("F4", 80, 76);
+  // Garis suara di bawah.
+  ctx.fillStyle = "#8fe7ff";
+  [6, 12, 8, 14, 9].forEach((h, i) => {
+    ctx.fillRect(56 + i * 12, 112 - h, 5, h * 2 * 0.5);
+  });
+  scene.textures
+    .addCanvas("f4-portrait", canvas)
+    ?.setFilter(Phaser.Textures.FilterMode.LINEAR);
+}
+
+// Pedang FTRMAN: bilah biru muda bercahaya, gagang emas dan kayu.
+// Digambar sendiri di tekstur supaya bisa dipegang tanpa file gambar baru.
+const SWORD_TEX_W = 34;
+const SWORD_TEX_H = 84;
+function drawSwordTexture(scene: Phaser.Scene, key: string): void {
+  if (scene.textures.exists(key)) return;
+  const g = scene.add.graphics();
+  g.setVisible(false);
+  const cx = SWORD_TEX_W / 2;
+  // Aura energi di sekeliling bilah.
+  g.fillStyle(0x8fe7ff, 0.16);
+  g.fillEllipse(cx, 30, 26, 62);
+  // Bilah.
+  g.fillStyle(0xdfefff, 1);
+  g.fillTriangle(cx, 3, cx - 5, 14, cx + 5, 14);
+  g.fillRect(cx - 5, 14, 10, 38);
+  g.fillStyle(0x9fd6f5, 1);
+  g.fillRect(cx + 1, 14, 4, 38);
+  // Pelindung (guard).
+  g.fillStyle(0xd8b45a, 1);
+  g.fillRect(cx - 11, 52, 22, 5);
+  // Gagang.
+  g.fillStyle(0x4a3222, 1);
+  g.fillRect(cx - 3, 57, 6, 16);
+  // Ujung gagang.
+  g.fillStyle(0xd8b45a, 1);
+  g.fillCircle(cx, 77, 4);
+  g.generateTexture(key, SWORD_TEX_W, SWORD_TEX_H);
+  g.destroy();
+}
+
+// --- FTRMAN berpedang -------------------------------------------------
+// Lembar gambar ftrman-sword.png dirapikan jadi 6 kolom x 3 baris (tiap
+// frame 120x125, kaki menempel di dasar frame): baris 0 jalan (frame
+// 0-5), baris 1 serang (6-11), baris 2 mati (12-17). Lembar lari
+// (ftrman-sword-run.png) jadi 6 frame 120x125. Lembar aslinya masih ada,
+// tapi potongannya dibuat tools/build-sword-sheet.py supaya tiap frame
+// rapi dan sejajar.
+const SWORD_KEY = "ftrman-sword-sheet";
+const SWORD_RUN_KEY = "ftrman-sword-run-sheet";
+const SWORD_FRAME_W = 120;
+const SWORD_FRAME_H = 125;
+// Skala gambar berpedang supaya tingginya sepadan dengan pemain biasa.
+const SWORD_SCALE = 0.85;
+
+// --- Zombie (public/images/zombie.png) ---------------------------------
+// Lembar gambar berisi 5 baris animasi: WALK (RIGHT) 6 frame, AGGRESSIVE
+// WALK (RIGHT) 7 frame, TAKING DAMAGE 5 frame, DYING 9 frame, DEATH 3
+// frame. Tiap baris dipotong jadi frame sendiri (ukuran tiap baris beda)
+// supaya animasinya tidak bergeser.
+const ZOMBIE_KEY = "zombie-sheet";
+const ZOMBIE_SCALE = 1.55;
+// Turunkan sedikit supaya telapak kaki zombie pas di garis bayangannya.
+const ZOMBIE_Y_OFFSET = 8;
+// Kecepatan jalan zombie (px per ms): jalannya biasa lalu agresif kalau
+// sudah dekat.
+const ZOMBIE_WALK_SPEED = 0.055;
+const ZOMBIE_AGGRO_SPEED = 0.08;
+// Jarak zombie berhenti di depan pemain lalu menyerang.
+const ZOMBIE_STOP_GAP = 46;
+// Jarak awal zombie muncul di kanan pemain (di luar layar).
+const ZOMBIE_SPAWN_GAP = 420;
+// HP zombie dan besar damage pedang: 3 tebasan untuk mengalahkannya.
+const ZOMBIE_HP = 100;
+const SWORD_DAMAGE = 40;
+// Lama satu ayunan pedang (ms) dan jeda antarayunan. Sama dengan panjang
+// animasi serang 6 frame (14 fps).
+const SWING_MS = 430;
+const SWING_COOLDOWN_MS = 430;
+// Damage per serangan zombie dan jeda serangannya.
+const ZOMBIE_ATTACK_DAMAGE = 10;
+const ZOMBIE_ATTACK_GAP_MS = 1300;
+
+type ZombieRow = { name: string; y: number; h: number; x: number; w: number; count: number };
+const ZOMBIE_ROWS: ZombieRow[] = [
+  { name: "walk", y: 21, h: 51, x: 2, w: 50, count: 6 },
+  { name: "aggro", y: 87, h: 53, x: 2, w: 50, count: 7 },
+  { name: "damage", y: 153, h: 54, x: 4, w: 50, count: 5 },
+  { name: "dying", y: 221, h: 52, x: 0, w: 66, count: 9 },
+  { name: "death", y: 293, h: 27, x: 6, w: 73, count: 3 },
+];
+
+function buildZombieFrames(scene: Phaser.Scene): void {
+  const texture = scene.textures.get(ZOMBIE_KEY);
+  if (!texture || texture.has("walk-0")) return;
+  for (const row of ZOMBIE_ROWS) {
+    for (let i = 0; i < row.count; i++) {
+      texture.add(
+        `${row.name}-${i}`,
+        0,
+        row.x + i * row.w,
+        row.y,
+        row.w,
+        row.h
+      );
+    }
+  }
+}
+
+// Potret bulat untuk bar HP (kiri bawah): gambar karakter FTRMAN di dalam
+// lingkaran putih bergaris hitam. Digambar di canvas, tanpa file baru.
+function drawHudPortrait(scene: Phaser.Scene, key: string): void {
+  if (scene.textures.exists(key)) return;
+  const size = 72;
+  const r = 34;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(size / 2, size / 2, r - 4, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, size, size);
+  if (scene.textures.exists(PLAYER_KEY_WALK_RIGHT)) {
+    const img = scene.textures
+      .get(PLAYER_KEY_WALK_RIGHT)
+      .getSourceImage() as HTMLImageElement;
+    const scale = 0.86;
+    const dw = PLAYER_FRAME_W * scale;
+    const dh = PLAYER_FRAME_H * scale;
+    ctx.drawImage(
+      img,
+      0,
+      0,
+      PLAYER_FRAME_W,
+      PLAYER_FRAME_H,
+      size / 2 - dw / 2,
+      size / 2 - dh / 2 + 4,
+      dw,
+      dh
+    );
+  }
+  ctx.restore();
+  ctx.strokeStyle = "#000000";
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(size / 2, size / 2, r, 0, Math.PI * 2);
+  ctx.stroke();
+  scene.textures
+    .addCanvas(key, canvas)
+    ?.setFilter(Phaser.Textures.FilterMode.LINEAR);
+}
+
 // Kertas save melayang rendah di KANAN bis, seperti item yang melayang di
 // tanah (hanya mode player, setelah ajakan Fathir diterima). Sengaja jauh
 // dari zona bis supaya tombol F tetap bisa dipakai naik bis.
@@ -180,18 +474,32 @@ function drawSavePaper(scene: Phaser.Scene, key: string): void {
 // saat gambar bis dimundurkan (bus.x). Kecuali disebut lain, bus.x = 0 saja.
 const BUS_INTERACT_X = 60;
 
+// Kertas save kedua muncul di TempatKosong, tepat di kanan posisi spawn
+// FTRMAN (180) setelah animasi bangun selesai ("di mana ini?"). Diambil
+// dengan F / klik seperti kertas pertama di depan bis.
+const PAPER2_X = 280;
+const PAPER2_NEAR = 56;
+
 // Tempat yang layar judul chapternya sudah tampil di sesi ini.
 const chaptersShown = new Set<string>();
 
 export type OutdoorPlace = {
   key: string;
   bgKey: string;
+  /** Lebar dunia (px). Kosong = WORLD_W. Tempat kosong dibuat lebih panjang. */
+  worldW?: number;
   /** Kosong + proceduralBg=true = latar digambar sendiri (tanpa file gambar). */
   bgPath?: string;
   /** Skala karakter pemain (default 1). Kecil = terasa lebih jauh. */
   playerScale?: number;
   /** Latar dibuat di canvas (dipakai Malang selagi belum ada gambarnya). */
   proceduralBg?: boolean;
+  /**
+   * Latar dibuat sendiri di canvas untuk tempat kosong (setelah meteor
+   * jatuh). Polos dan gelap, sengaja dibuat beda dari ladang hijau
+   * (`proceduralBg`) supaya tidak tertukar.
+   */
+  emptyBg?: boolean;
   /** Posisi garis tanah di gambar (0 = atas, 1 = bawah). */
   groundRatio: number;
   startX: number;
@@ -230,8 +538,13 @@ const FATHIR_SCALE = 0.26;
 
 type ChatChoice = { text: string; textEn: string; next: string };
 
+// Pembicara dialog: Fathir, FTRMAN ("kamu" = balasan pilihan lama),
+// dan di tempat kosong: FTRMAN sendiri, F4, serta "misterius" (F4 sebelum
+// namanya disebut).
+type ChatSpeaker = "fathir" | "kamu" | "ftrman" | "f4" | "misterius";
+
 type ChatNode = {
-  speaker: "fathir" | "kamu";
+  speaker: ChatSpeaker;
   text: string;
   textEn: string;
   /** Baris berikutnya; kosong = percakapan selesai. */
@@ -670,6 +983,213 @@ export const MALANG_PLACE: OutdoorPlace = {
   },
 };
 
+// Obrolan pertama dengan F4 (AI di dalam tubuh FTRMAN). Diputar otomatis
+// begitu animasi bangun selesai. Dua pilihan jawaban bertemu lagi di node
+// "join", lalu berlanjut ke permintaan memakai pedang. Node "sword_end"
+// dibuka setelah pedang diambil ("ayo kita lanjutkan tuan").
+const TEMPAT_KOSONG_CHAT: Record<string, ChatNode> = {
+  wake0: {
+    speaker: "ftrman",
+    text: "apa yang telah terjadi?",
+    textEn: "what has happened?",
+    next: "wake1",
+  },
+  wake1: {
+    speaker: "ftrman",
+    text: "aku benar benar tidak ingat",
+    textEn: "I really do not remember",
+    next: "wake2",
+  },
+  wake2: {
+    speaker: "misterius",
+    text: "kau pingsan",
+    textEn: "you fainted",
+    next: "wake3",
+  },
+  wake3: {
+    speaker: "ftrman",
+    text: "hah siapa di sana???",
+    textEn: "huh, who is there???",
+    next: "wake4",
+  },
+  wake4: {
+    speaker: "misterius",
+    text: "tunggu kamu lupa aku??",
+    textEn: "wait, did you forget me??",
+    next: "wake5",
+  },
+  wake5: {
+    speaker: "misterius",
+    text: "biar aku cek tubuh mu",
+    textEn: "let me check your body",
+    next: "wake6",
+  },
+  wake6: {
+    speaker: "ftrman",
+    text: "!",
+    textEn: "!",
+    next: "wake7",
+  },
+  wake7: {
+    speaker: "misterius",
+    text: "ya, otak mu mengalami lupa ingatan yang lumayan serius",
+    textEn: "yes, your brain has a fairly serious memory loss",
+    next: "wake8",
+  },
+  wake8: {
+    speaker: "misterius",
+    text: "biarkan aku memperkenalkan diriku kembali",
+    textEn: "let me introduce myself again",
+    next: "wake9",
+  },
+  wake9: {
+    speaker: "misterius",
+    text: "perkenalkan aku F4, AI yang selalu membantu dirimu di manapun",
+    textEn: "I am F4, the AI that always helps you anywhere",
+    next: "wake10",
+  },
+  wake10: {
+    speaker: "f4",
+    text: "jika kamu bertanya aku ada di mana",
+    textEn: "if you ask where I am",
+    next: "wake11",
+  },
+  wake11: {
+    speaker: "f4",
+    text: "aku berada di dalam tubuhmu",
+    textEn: "I am inside your body",
+    choices: [
+      { text: "sejak kapan?..", textEn: "since when?..", next: "pilih1" },
+      { text: "berarti kamu...", textEn: "so you are...", next: "pilih2" },
+    ],
+  },
+  // Pilihan 1: sejak kapan F4 masuk ke tubuh FTRMAN.
+  pilih1: {
+    speaker: "ftrman",
+    text: "sejak kapan kamu masuk ke dalam tubuhku?",
+    textEn: "since when did you get inside my body?",
+    next: "pilih1a",
+  },
+  pilih1a: {
+    speaker: "f4",
+    text: "dahulu anda sendiri yang merancang saya, dan memberikan sebuah persetujuan untuk melindungi anda",
+    textEn: "long ago you designed me yourself, and gave an approval to protect you",
+    next: "pilih1b",
+  },
+  pilih1b: {
+    speaker: "f4",
+    text: "dan kabar buruk, aku tidak sempat menyelamatkan yang lain",
+    textEn: "and the bad news, I could not save the others",
+    next: "pilih1c",
+  },
+  pilih1c: {
+    speaker: "f4",
+    text: "dan kabar baiknya, anda selamat",
+    textEn: "and the good news, you survived",
+    next: "join",
+  },
+  // Pilihan 2: apakah F4 yang menyelamatkan FTRMAN.
+  pilih2: {
+    speaker: "ftrman",
+    text: "berarti kamu yang menyelamatkan aku tadi?",
+    textEn: "so you are the one who saved me?",
+    next: "pilih2a",
+  },
+  pilih2a: {
+    speaker: "f4",
+    text: "tentu saja tuan",
+    textEn: "of course, master",
+    next: "join",
+  },
+  // Kedua pilihan bertemu di sini.
+  join: {
+    speaker: "f4",
+    text: "untuk yang lainnya saya... kurang tau keadaannya",
+    textEn: "for the others I... do not know their condition",
+    next: "join1",
+  },
+  join1: {
+    speaker: "ftrman",
+    text: "kalau begitu kita harus selamatkan semuanya!",
+    textEn: "then we must save them all!",
+    next: "join2",
+  },
+  join2: {
+    speaker: "f4",
+    text: "sebentar dulu ftrman",
+    textEn: "wait a moment, ftrman",
+    next: "join3",
+  },
+  join3: {
+    speaker: "f4",
+    text: "kau harus menggunakan pedang untuk berjaga jaga, karena aku mendengar suara aneh",
+    textEn: "you should use a sword to stay ready, because I hear a strange sound",
+    next: "join4",
+  },
+  join4: {
+    speaker: "ftrman",
+    text: "baiklah",
+    textEn: "alright",
+  },
+  // Dibuka setelah pedangnya diambil (tekan F di "pick up").
+  sword_end: {
+    speaker: "f4",
+    text: "ayo kita lanjutkan tuan",
+    textEn: "let us go on, master",
+  },
+  // Dibuka otomatis setelah zombie pertama di tempat kosong dikalahkan.
+  zombie1: {
+    speaker: "ftrman",
+    text: "HAAH?!",
+    textEn: "HAAH?!",
+    next: "zombie2",
+  },
+  zombie2: {
+    speaker: "ftrman",
+    text: "ini salah satu dari mereka yang tidak selamat???",
+    textEn: "is this one of those who did not survive???",
+    next: "zombie3",
+  },
+  zombie3: {
+    speaker: "f4",
+    text: "dari data yang ku tangkap",
+    textEn: "from the data I captured",
+    next: "zombie4",
+  },
+  zombie4: {
+    speaker: "f4",
+    text: "ini bukan salah satu dari mereka yang terkena meteor",
+    textEn: "this is not one of those hit by the meteor",
+    next: "zombie5",
+  },
+  zombie5: {
+    speaker: "f4",
+    text: "tetapi ini semacam experimen gagal dari sebuah lab",
+    textEn: "this is some kind of failed experiment from a lab",
+  },
+};
+
+// Tempat kosong sementara setelah meteor jatuh.
+// Pemain muncul di sini setelah dialog terakhir di scene malam
+// ("akh terlambat") -- tidak kembali ke parkiran Malang. Kedua tepi
+// ditutup dulu: labelnya cuma "..." tanpa tujuan, karena lanjutannya
+// belum dibuat. Latarnya digambar sendiri (emptyBg) supaya tempat ini
+// tidak terlihat seperti ladang hijau. Dunia dibuat lebih lebar (worldW)
+// supaya jalannya terasa lebih panjang saat F4 menyuruh maju.
+export const TEMPAT_KOSONG_PLACE: OutdoorPlace = {
+  key: "TempatKosong",
+  bgKey: "tempat-kosong-bg",
+  worldW: 1200,
+  // Garis tanah dibuat lebih tinggi (dulu 0,82) supaya FTRMAN tidak
+  // menempel di tepi bawah layar dan lebih kelihatan.
+  groundRatio: 0.7,
+  startX: 180,
+  left: { label: "...", labelEn: "..." },
+  right: { label: "...", labelEn: "..." },
+  emptyBg: true,
+  chat: TEMPAT_KOSONG_CHAT,
+};
+
 function textStyle(
   size: number,
   strokeThickness = 4
@@ -767,6 +1287,12 @@ export default class OutdoorScene extends Phaser.Scene {
   private dialogChoiceIndex = 0;
   private dialogChoiceRows: Phaser.GameObjects.Text[] = [];
   private dialogChoiceCursor?: Phaser.GameObjects.Text;
+  // Peringatan "skip?" yang muncul setelah tombol "skip" di kotak dialog
+  // ditekan. Pemain harus memilih dulu sebelum dialog diloncati.
+  private skipConfirm?: Phaser.GameObjects.Container;
+  private skipConfirmRows: Phaser.GameObjects.Text[] = [];
+  private skipConfirmCursor?: Phaser.GameObjects.Text;
+  private skipConfirmIndex = 0;
   private dialogOpenedAt = 0;
   private interactBlockedUntil = 0;
   // Obrolan yang sedang berjalan adalah sapaan berita (ditandai selesai
@@ -775,19 +1301,75 @@ export default class OutdoorScene extends Phaser.Scene {
   // Kertas save melayang di depan muka bis (mode player saja).
   private paper?: Phaser.GameObjects.Container;
   private paperPrompt?: Phaser.GameObjects.Container;
+  private paperX = PAPER_X;
+  // Kertas save kedua di TempatKosong (setelah animasi bangun selesai).
+  private paper2?: Phaser.GameObjects.Container;
+  private paper2Prompt?: Phaser.GameObjects.Container;
   // Layar judul chapter: pemain belum bisa jalan selagi ini terbuka.
   private chapterLayer?: Phaser.GameObjects.Container;
   private chapterOpen = false;
   private chapterOpenedAt = 0;
   private chapterClosing = false;
+  // Animasi bangun FTRMAN di tempat kosong: pemain belum bisa jalan
+  // selama animasi diputar (sekali saja saat pertama tiba dari cerita
+  // malam, bukan saat simpanan dimuat langsung ke tempat ini).
+  private wakeUpRequested = false;
+  private wakeUpPlaying = false;
+  // Dialog F4 sudah dijadwalkan (supaya tidak dijadwalkan dua kali).
+  private f4IntroScheduled = false;
+
+  // --- Cerita F4 di tempat kosong ---------------------------------------
+  // Aksi yang dijalankan setelah kotak dialog terakhir ditutup (mis. mulai
+  // memunculkan pedang). Kosong = tidak ada lanjutan.
+  private chatEndAction?: () => void;
+  // Panel tujuan (objective) di kiri atas layar: teks tujuan di kiri,
+  // animasi 3 garis "F4 sedang bicara" di kanan.
+  private objective?: Phaser.GameObjects.Container;
+  private objectiveText?: Phaser.GameObjects.Text;
+  private objectiveBars: Phaser.GameObjects.Rectangle[] = [];
+  // Pedang: muncul dari cahaya yang berkumpul, lalu "pick up".
+  private sword?: Phaser.GameObjects.Image;
+  private swordPrompt?: Phaser.GameObjects.Container;
+  private swordReady = false;
+  private swordHeld = false;
+  // --- Musuh zombie + ayunan pedang + HP ------------------------------
+  // Satu zombie muncul dari kanan setelah dialog pedang selesai.
+  private zombie?: {
+    sprite: Phaser.GameObjects.Sprite;
+    shadow: Phaser.GameObjects.Image;
+    hp: number;
+    state: "approach" | "hurt" | "dying" | "dead";
+    hurtUntil: number;
+    attackUntil: number;
+    nextAttackAt: number;
+    // Sebelum waktu ini zombie diam dulu (setelah pemain bangkit lagi).
+    safeUntil: number;
+  };
+  private zombieScheduled = false;
+  // Pemain sedang mati (HP habis) lalu bangkit lagi di titik mulai bertarung.
+  private dying = false;
+  // Posisi pemain saat pertarungan dimulai (titik ulang setelah mati).
+  private fightStartX?: number;
+  // Waktu mulai ayunan pedang (-1 = tidak sedang mengayun).
+  private swingStartAt = -1;
+  private swingHitDone = false;
+  private nextSwingAt = 0;
+  private attackQueued = false;
+  // HP pemain (0-100) + bar HP kiri bawah.
+  private playerHp = 100;
+  private hpBarShown = 100;
+  private hpDisplay?: Phaser.GameObjects.Container;
+  private hpBar?: Phaser.GameObjects.Graphics;
 
   constructor(place: OutdoorPlace) {
     super(place.key);
     this.place = place;
   }
 
-  init(data?: { spawnX?: number }): void {
+  init(data?: { spawnX?: number; wakeUp?: boolean }): void {
     // Dimuat dari simpanan: spawn dari simpanan dipakai di sini.
+    // wakeUp hanya dari cerita malam (kedatangan pertama di TempatKosong).
+    this.wakeUpRequested = !!data?.wakeUp;
     this.spawnX = data?.spawnX ?? consumePendingSpawn(this.place.key);
   }
 
@@ -869,9 +1451,73 @@ export default class OutdoorScene extends Phaser.Scene {
     );
   }
 
+  // Tempat kosong sementara setelah meteor jatuh: langit malam gelap
+  // tanpa bintang, tanah abu-abu polos tanpa pohon, objek, atau pintu.
+  // Sengaja dibuat beda dari ladang hijau (`ensureFieldBackground`) supaya
+  // tempat ini terasa hampa. Batasnya gelap supaya latar terasa berhenti
+  // di tengah jalan.
+  private ensureEmptyBackground(): void {
+    if (this.textures.exists(this.place.bgKey)) return;
+    const w = 1408;
+    const h = 768;
+    const horizon = Math.round(h * this.place.groundRatio);
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    // Langit malam gelap ke kelabu dekat horizon.
+    const sky = ctx.createLinearGradient(0, 0, 0, horizon);
+    sky.addColorStop(0, "#0d1020");
+    sky.addColorStop(1, "#2b2f3a");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, horizon);
+
+    // Tanah abu-abu gelap, makin gelap ke bawah. Sengaja polos.
+    const ground = ctx.createLinearGradient(0, horizon, 0, h);
+    ground.addColorStop(0, "#4a4d45");
+    ground.addColorStop(1, "#23241f");
+    ctx.fillStyle = ground;
+    ctx.fillRect(0, horizon, w, h - horizon);
+
+    // Tanah retak samar: garis tipis ke bawah seperti permukaan kosong.
+    ctx.strokeStyle = "rgba(12, 12, 10, 0.5)";
+    ctx.lineWidth = 2;
+    for (const x of [220, 520, 940, 1180]) {
+      ctx.beginPath();
+      ctx.moveTo(x, horizon);
+      ctx.lineTo(x + 28, h);
+      ctx.stroke();
+    }
+    // Garis tanah.
+    ctx.strokeStyle = "rgba(0, 0, 0, 0.55)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, horizon);
+    ctx.lineTo(w, horizon);
+    ctx.stroke();
+
+    // Kabut gelap di tepi kiri & kanan supaya latar terasa berhenti.
+    const edgeFade = (x0: number, x1: number) => {
+      const fade = ctx.createLinearGradient(x0, 0, x1, 0);
+      fade.addColorStop(0, "rgba(6, 6, 10, 1)");
+      fade.addColorStop(1, "rgba(6, 6, 10, 0)");
+      ctx.fillStyle = fade;
+      ctx.fillRect(Math.min(x0, x1), 0, Math.abs(x1 - x0), h);
+    };
+    edgeFade(0, 380);
+    edgeFade(w, w - 380);
+
+    this.textures.addCanvas(this.place.bgKey, canvas)?.setFilter(
+      Phaser.Textures.FilterMode.LINEAR
+    );
+  }
+
   preload(): void {
     if (
       !this.place.proceduralBg &&
+      !this.place.emptyBg &&
       this.place.bgPath &&
       !this.textures.exists(this.place.bgKey)
     ) {
@@ -897,6 +1543,34 @@ export default class OutdoorScene extends Phaser.Scene {
         });
       }
     }
+    // Animasi bangun hanya untuk tempat kosong (setelah meteor jatuh).
+    if (this.place.emptyBg && !this.textures.exists(WAKE_KEY)) {
+      this.load.image(WAKE_KEY, "/images/ftrmanbangun.png");
+    }
+    // Tempat kosong juga memakai dialog FTRMAN sendiri (tanpa NPC Fathir).
+    if (this.place.emptyBg && !this.textures.exists("ftrman-action")) {
+      this.load.image("ftrman-action", "/images/FTRMAN-action.png");
+    }
+    // Zombie: hanya di tempat kosong.
+    if (this.place.emptyBg && !this.textures.exists(ZOMBIE_KEY)) {
+      this.load.image(ZOMBIE_KEY, "/images/zombie.png");
+    }
+    // Lembar gambar FTRMAN berpedang (jalan/serang/mati + lari).
+    if (this.place.emptyBg) {
+      if (!this.textures.exists(SWORD_KEY)) {
+        this.load.spritesheet(SWORD_KEY, "/images/ftrman-sword-sheet.png", {
+          frameWidth: SWORD_FRAME_W,
+          frameHeight: SWORD_FRAME_H,
+        });
+      }
+      if (!this.textures.exists(SWORD_RUN_KEY)) {
+        this.load.spritesheet(
+          SWORD_RUN_KEY,
+          "/images/ftrman-sword-run-sheet.png",
+          { frameWidth: SWORD_FRAME_W, frameHeight: SWORD_FRAME_H }
+        );
+      }
+    }
   }
 
   create(): void {
@@ -907,23 +1581,60 @@ export default class OutdoorScene extends Phaser.Scene {
     this.dialog = undefined;
     this.dialogChoiceRows = [];
     this.dialogChoiceCursor = undefined;
+    this.skipConfirm = undefined;
+    this.skipConfirmRows = [];
+    this.skipConfirmIndex = 0;
     this.menuOpen = false;
     this.menuIndex = 0;
     this.menuRows = [];
     this.menu = undefined;
     this.paper = undefined;
     this.paperPrompt = undefined;
+    this.paperX = PAPER_X;
+    this.paper2 = undefined;
+    this.paper2Prompt = undefined;
     this.chapterLayer = undefined;
     this.chapterOpen = false;
     this.chapterClosing = false;
+    this.wakeUpPlaying = false;
+    this.f4IntroScheduled = false;
+    this.chatEndAction = undefined;
+    this.objective = undefined;
+    this.objectiveText = undefined;
+    this.objectiveBars = [];
+    this.sword = undefined;
+    this.swordPrompt = undefined;
+    this.swordReady = false;
+    this.swordHeld = false;
+    this.zombie = undefined;
+    this.zombieScheduled = false;
+    this.dying = false;
+    this.fightStartX = undefined;
+    this.swingStartAt = -1;
+    this.swingHitDone = false;
+    this.nextSwingAt = 0;
+    this.attackQueued = false;
+    this.playerHp = 100;
+    this.hpBarShown = 100;
+    this.hpDisplay = undefined;
+    this.hpBar = undefined;
 
     // --- Latar: gambar 1408x768 diskalakan selebar dunia ---
     // Malang belum punya gambar: ladang digambar sendiri di canvas.
     if (this.place.proceduralBg) this.ensureFieldBackground();
+    if (this.place.emptyBg) {
+      this.ensureEmptyBackground();
+      buildF4Portrait(this);
+      drawSwordTexture(this, "ftrman-sword");
+      buildZombieFrames(this);
+      this.buildZombieAnims();
+      this.buildSwordAnims();
+      drawHudPortrait(this, "hud-portrait");
+    }
     const source = this.textures
       .get(this.place.bgKey)
       .getSourceImage() as HTMLImageElement;
-    const worldW = WORLD_W;
+    const worldW = this.place.worldW ?? WORLD_W;
     const worldH = Math.round((source.height / source.width) * worldW);
     this.worldW = worldW;
     this.groundY = Math.round(worldH * this.place.groundRatio);
@@ -976,6 +1687,7 @@ export default class OutdoorScene extends Phaser.Scene {
         repeat: -1,
       });
     }
+    if (this.place.emptyBg) this.buildZombieAnims();
 
     // --- Bis (kalau tempat ini punya halte) ---
     if (this.place.bus) {
@@ -1020,6 +1732,16 @@ export default class OutdoorScene extends Phaser.Scene {
       this.paperPrompt?.setVisible(false);
     });
 
+    // React memberi tahu setelah kertas kedua dipakai buat menyimpan.
+    // Setelah simpanan dibuat, dialog F4 masuk sendiri 3 detik kemudian.
+    this.game.events.on("ftrman:paper2-saved", () => {
+      markPaper2Used();
+      this.paper2?.destroy();
+      this.paper2 = undefined;
+      this.paper2Prompt?.setVisible(false);
+      this.scheduleF4Intro(3000);
+    });
+
     // --- Input ---
     this.cursors = this.input.keyboard!.createCursorKeys();
     this.keyA = this.input.keyboard!.addKey("A", false);
@@ -1038,6 +1760,13 @@ export default class OutdoorScene extends Phaser.Scene {
     this.keyUp = this.cursors.up;
     this.keyDown = this.cursors.down;
 
+    // Klik kiri mouse (atau tap layar) = tebas pedang. Diproses di update()
+    // supaya klik untuk dialog/pilihan/menu tidak ikut menebas.
+    this.input.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
+      if (pointer.button !== 0) return;
+      this.attackQueued = true;
+    });
+
     // --- Tulisan di tepi kiri & kanan ---
     this.leftPrompt = this.buildPrompt(this.place.left, 64);
     this.rightPrompt = this.buildPrompt(this.place.right, worldW - 64);
@@ -1047,8 +1776,10 @@ export default class OutdoorScene extends Phaser.Scene {
       this.busPrompt = this.buildBusPrompt();
       this.buildMenu(this.place.bus);
       // Kalau simpanan dimuat dan ajakan sudah diterima, kertas langsung
-      // melayang lagi di depan bis (mode player saja).
-      this.maybeSpawnPaper();
+      // melayang lagi di depan bis (mode player saja). Kecuali pemain masuk
+      // dari simpanan yang dibuat di kertas itu: kertasnya tidak perlu
+      // muncul lagi karena sudah dipakai menyimpan.
+      if (this.spawnX !== PAPER_X) this.maybeSpawnPaper();
     }
 
     // --- Petunjuk di atas pintu ---
@@ -1148,6 +1879,44 @@ export default class OutdoorScene extends Phaser.Scene {
 
     // --- Layar judul chapter (mis. "malam meteor" saat tiba di Malang) ---
     this.showChapter();
+
+    // Animasi bangun FTRMAN di tempat kosong (hanya saat pertama tiba dari
+    // cerita malam; statusnya mengikuti simpanan, jadi animasi tetap jalan
+    // setelah keluar game lalu main lagi dari awal atau dari simpanan lama).
+    if (this.place.emptyBg && this.wakeUpRequested && !hasWakeUpShown()) {
+      this.wakeUpRequested = false;
+      this.startWakeUp(playerScale);
+    } else if (this.place.emptyBg) {
+      // Dimuat langsung dari simpanan ke TempatKosong: kertas kedua tetap
+      // muncul, kecuali sudah dipakai menyimpan di sesi ini, atau pemain
+      // masuk dari simpanan yang dibuat di kertas itu (spawnX PAPER2_X).
+      if (
+        hasMeteorFallen() &&
+        isPlayerMode() &&
+        this.spawnX !== PAPER2_X
+      ) {
+        this.maybeSpawnPaper2();
+      }
+      // Cerita F4 sudah lewat: panel tujuan tetap tampil dan pedang tetap
+      // dipegang setelah game dimuat ulang.
+      if (hasF4IntroDone()) {
+        this.showObjectiveHud(true);
+        if (hasSwordHeld()) this.attachSword();
+        if (hasZombieDefeated()) {
+          // Zombie sudah kalah: bar HP tetap tampil dan zombie tidak
+          // muncul lagi.
+          this.showHpHud();
+        } else if (hasSwordHeld()) {
+          // Pedang sudah dipegang tapi zombie belum kalah: zombie muncul
+          // lagi dari kanan.
+          this.scheduleZombie(2000);
+        }
+      } else if (hasWakeUpShown()) {
+        // Masuk lagi ke tempat ini dari simpanan (mis. simpanan "di mana
+        // ini?"): dialog F4 muncul 3 detik kemudian.
+        this.scheduleF4Intro(3000);
+      }
+    }
   }
 
   // Layar hitam penuh dengan judul chapter. Pemain belum bisa jalan sampai
@@ -1248,6 +2017,964 @@ export default class OutdoorScene extends Phaser.Scene {
     });
   }
 
+  // Animasi FTRMAN terbangun di tempat kosong (ftrmanbangun.png): pemain
+  // tergeletak tidur dulu ±3 detik (napas pelan), baru bangkit perlahan
+  // pose demi pose. Animasi berhenti di frame 8, lalu langsung ganti ke
+  // karakter diam utama; setelah itu pemain bisa jalan lagi. Di titik
+  // frame 8 itu, simpanan kedua berjudul "di mana ini?" dibuat otomatis
+  // (mode player saja) — simpanan pertama tetap ada dan tampil paling atas.
+  // Dipanggil sekali saat pertama tiba dari cerita malam; statusnya
+  // disimpan di progress supaya tidak hilang saat game ditutup lalu dibuka lagi.
+  private startWakeUp(playerScale: number): void {
+    if (!this.textures.exists(WAKE_KEY)) return;
+    // Potong gambarnya per pose dari celah kolom kosongnya (sekali saja).
+    const poseCount = buildWakeFrames(this);
+    if (poseCount < 2) return;
+    // Frame terakhir yang boleh tampil: frame 8, tidak lebih. Kalau gambar
+    // dipotong lebih pendek dari itu, berhenti di pose terakhir yang ada.
+    const lastFrame = Math.min(WAKE_LAST_FRAME, poseCount - 1);
+    markWakeUpShown();
+    this.wakeUpPlaying = true;
+    this.player.stop();
+    this.player.setVisible(false);
+    this.shadow.setVisible(false);
+    // Pose terakhir yang dipakai (frame 8): tingginya ±137 px di gambar
+    // asli, supaya sama dengan pemain biasa (88 px sebelum playerScale).
+    const wakeScale = (WAKE_STANDING_HERO_H / WAKE_FRAME8_H) * playerScale;
+    // Sprite diturunkan: alas gambar (360 px) tidak dipakai penuh \u2014 kaki
+    // tiap pose mentok di y \u00b1262, jadi titik bawah sprite ditaruh supaya
+    // kaki tepat menyentuh garis tanah.
+    const srcImg = this.textures
+      .get(WAKE_KEY)
+      .getSourceImage() as HTMLImageElement;
+    const floorOffset = srcImg.height - WAKE_FLOOR_Y;
+    const wake = this.add
+      .sprite(this.player.x, this.groundY + floorOffset * wakeScale, WAKE_KEY, "wake0")
+      .setOrigin(0.5, 1)
+      .setScale(wakeScale)
+      .setDepth(6);
+    wake.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+    // Selama tidur, badan naik turun sangat pelan (seperti bernapas):
+    // geser y naik-turun \u00b11,5 px, lama, supaya tidak terlihat kaku diam.
+    const baseY = wake.y;
+    const breathe = this.tweens.add({
+      targets: wake,
+      y: baseY - 1.5 * wakeScale,
+      duration: 1400,
+      yoyo: true,
+      repeat: -1,
+      ease: "Sine.easeInOut",
+    });
+
+    const finishWakeUp = () => {
+      markWakeUpShown();
+      this.player.setVisible(true);
+      this.shadow.setVisible(true);
+      this.player.stop();
+      this.playerSheet = this.facingLeft
+        ? PLAYER_KEY_WALK_LEFT
+        : PLAYER_KEY_WALK_RIGHT;
+      this.player.setTexture(this.playerSheet, 0);
+      this.wakeUpPlaying = false;
+      // Sambung ke karakter diam utama dengan silang-pudar pendek (160 ms):
+      // tetap terasa langsung, tapi tidak ada gambar yang meloncat hilang.
+      this.player.setAlpha(0);
+      this.tweens.add({
+        targets: this.player,
+        alpha: 1,
+        duration: 160,
+        ease: "Sine.easeOut",
+      });
+      this.tweens.add({
+        targets: wake,
+        alpha: 0,
+        duration: 160,
+        ease: "Sine.easeOut",
+        onComplete: () => wake.destroy(),
+      });
+      // Kertas simpanan kedua ("di mana ini?") muncul sekarang. Dialog F4
+      // baru dimulai setelah pemain memakai kertas itu untuk menyimpan.
+      this.maybeSpawnPaper2();
+    };
+
+    // Frame 8 ditaruh pas di posisi pemain: kaki di garis tanah, tengah
+    // badan di tengah badan pemain. Setelah frame 8 tampil, langsung
+    // ganti ke karakter diam utama tanpa jeda \u2014 jadi terlihat nyambung,
+    // tidak meloncat. Pose ke-9 (berdiri penuh) tidak dipakai.
+    const alignFinalPose = () => {
+      const frame = wake.frame;
+      const centerRel = WAKE_FRAME8_CENTER_REL_X;
+      wake.setX(
+        this.player.x + (frame.halfWidth - centerRel) * wakeScale
+      );
+      wake.setY(this.groundY + floorOffset * wakeScale);
+    };
+
+    // Tidur dulu \u00b13 detik, baru bangun perlahan pose demi pose.
+    // Tiap pose tampil agak lama (WAKE_STEP_MS) dan muncul halus dari
+    // alpha rendah supaya transisi antarpose tidak meloncat \u2014 gerakan
+    // terlihat berat dan pelan.
+    this.time.delayedCall(WAKE_SLEEP_MS, () => {
+      if (!this.scene.isActive() || !wake.active) {
+        this.wakeUpPlaying = false;
+        return;
+      }
+      breathe.stop();
+      wake.setY(baseY);
+      let step = 0;
+      const nextPose = () => {
+        step += 1;
+        if (step > lastFrame) {
+          finishWakeUp();
+          return;
+        }
+        const isFinal = step === lastFrame;
+        if (isFinal) {
+          // Frame 8: berhenti di sini. Pasangkan ke posisi pemain, tampilkan
+          // sebentar, lalu ganti ke karakter diam utama. Pose ke-9 (berdiri
+          // penuh) tidak dipakai sama sekali. Perpindahan ke frame 8 juga
+          // disilang-pudarkan supaya gerakannya tetap halus.
+          const ghost = this.add
+            .sprite(wake.x, wake.y, WAKE_KEY, wake.frame.name)
+            .setOrigin(0.5, 1)
+            .setScale(wakeScale)
+            .setDepth(5.9)
+            .setAlpha(0.9);
+          wake.setFrame(`wake${step}`);
+          wake.setAlpha(1);
+          alignFinalPose();
+          this.tweens.add({
+            targets: ghost,
+            alpha: 0,
+            duration: 360,
+            ease: "Sine.easeOut",
+            onComplete: () => ghost.destroy(),
+          });
+          this.time.delayedCall(450, finishWakeUp);
+          return;
+        }
+        // Silang-pudar: salinan pose lama memudar pelan di atas pose baru,
+        // jadi perpindahan antarpose tidak terlihat seperti gambar meloncat.
+        const ghost = this.add
+          .sprite(wake.x, wake.y, WAKE_KEY, wake.frame.name)
+          .setOrigin(0.5, 1)
+          .setScale(wakeScale)
+          .setDepth(5.9)
+          .setAlpha(0.9);
+        wake.setFrame(`wake${step}`);
+        wake.setAlpha(1);
+        wake.setY(baseY + 2 * wakeScale);
+        this.tweens.add({
+          targets: wake,
+          y: baseY,
+          duration: 320,
+          ease: "Sine.easeOut",
+        });
+        this.tweens.add({
+          targets: ghost,
+          alpha: 0,
+          duration: 360,
+          ease: "Sine.easeOut",
+          onComplete: () => ghost.destroy(),
+        });
+        this.time.delayedCall(WAKE_STEP_MS[step - 1] ?? 800, nextPose);
+      };
+      nextPose();
+    });
+  }
+
+  // --- Cerita F4 setelah FTRMAN bangun -----------------------------------
+  // Dialog F4 masuk sendiri tanpa tekan F. Selama kotak dialog terbuka
+  // pemain tidak bisa jalan, dan tombol jalan (A/D/panah) tidak bisa
+  // meloncati dialog: hanya F atau klik yang melanjutkan.
+  // Dialog F4 baru boleh muncul setelah simpanan kedua dibuat, atau saat
+  // pemain masuk lagi ke tempat ini dari simpanan. Ditunda `delay` ms
+  // dulu supaya pemain sempat melihat tempatnya.
+  private scheduleF4Intro(delay: number): void {
+    if (!this.place.emptyBg || this.f4IntroScheduled) return;
+    if (this.dialogOpen || hasF4IntroDone()) return;
+    this.f4IntroScheduled = true;
+    this.time.delayedCall(delay, () => {
+      this.f4IntroScheduled = false;
+      if (!this.scene.isActive() || this.dialogOpen || hasF4IntroDone()) return;
+      this.startF4Intro();
+    });
+  }
+
+  private startF4Intro(): void {
+    if (this.dialogOpen || !this.place.emptyBg) return;
+    this.player.stop();
+    this.player.setTexture(this.playerSheet, 0);
+    this.openChat("wake0");
+    // Lanjutan hanya dipasang kalau dialognya benar-benar terbuka.
+    if (!this.dialogOpen) return;
+    this.chatEndAction = () => {
+      markF4IntroDone();
+      // F4 minta FTRMAN memakai pedang: pedang terbentuk dari cahaya.
+      this.spawnSwordPickup();
+    };
+  }
+
+  // Panel tujuan (objective) kecil di kanan atas layar, tanpa kotak
+  // berwarna: teks tujuan di kiri, animasi 3 garis "F4 sedang bicara" di
+  // kanan. Teks berganti pelan: "oke kalau begitu aku akan arahkan kamu
+  // dari sini ya", "kalau begitu", lalu "silahkan maju terus ke depan",
+  // dan tetap tampil setelah itu.
+  private showObjectiveHud(immediate: boolean): void {
+    if (this.objective) return;
+    const items: Phaser.GameObjects.GameObject[] = [];
+
+    // Teks kecil, rata kanan, dengan garis tepi tipis supaya tetap terbaca
+    // di latar apa pun tanpa kotak.
+    this.objectiveText = smooth(
+      this.add
+        .text(0, 0, "", {
+          fontFamily: "Arial, Helvetica, sans-serif",
+          fontSize: "13px",
+          color: "#ffffff",
+          stroke: "#0b1220",
+          strokeThickness: 3,
+          align: "right",
+          wordWrap: { width: 168 },
+        })
+        .setOrigin(1, 0)
+    );
+    items.push(this.objectiveText);
+
+    // Tiga garis kecil di sisi kanan teks: tingginya naik-turun seperti
+    // suara F4 yang sedang bicara di dalam tubuh FTRMAN.
+    this.objectiveBars = [];
+    for (let i = 0; i < 3; i++) {
+      const bar = this.add
+        .rectangle(8 + i * 7, 16, 4, 16, 0x8fe7ff, 1)
+        .setOrigin(0.5, 1);
+      this.objectiveBars.push(bar);
+      items.push(bar);
+      this.tweens.add({
+        targets: bar,
+        scaleY: 0.3,
+        duration: 320 + i * 120,
+        yoyo: true,
+        repeat: -1,
+        delay: i * 90,
+        ease: "Sine.easeInOut",
+      });
+    }
+
+    this.objective = this.add.container(0, 0, items).setDepth(30);
+    this.updateObjectiveLayout();
+
+    const lines = [
+      t(
+        "oke kalau begitu aku akan arahkan kamu dari sini ya",
+        "ok, then I will guide you from here"
+      ),
+      t("kalau begitu", "in that case"),
+      t("silahkan maju terus ke depan", "please keep going forward"),
+    ];
+    if (immediate) {
+      this.objectiveText.setText(lines[lines.length - 1]);
+      return;
+    }
+    // Jeda dibikin lama supaya sempat dibaca: tiap kalimat tampil 6 detik,
+    // baru ganti ke kalimat berikutnya. Kalimat terakhir tetap di situ.
+    this.objectiveText.setText(lines[0]);
+    this.time.delayedCall(6000, () => this.objectiveText?.setText(lines[1]));
+    this.time.delayedCall(12000, () => this.objectiveText?.setText(lines[2]));
+  }
+
+  // Panel tujuan menempel di kanan atas layar (ikut kamera tiap frame).
+  private updateObjectiveLayout(): void {
+    const objective = this.objective;
+    if (!objective) return;
+    const cam = this.cameras.main;
+    cam.preRender();
+    const view = cam.worldView;
+    // Tiga garis bicara ada di kanan teks (sampai ±21 px lokal), jadi
+    // kontainer digeser masuk secukupnya supaya garisnya tidak terpotong
+    // tepi kanan layar. Sisanya digeser lagi ke kiri sedikit.
+    objective.setPosition(view.right - 46, view.y + 8);
+    // Kamera memakai zoom 0,8: panel diskalakan balik supaya ukurannya
+    // tetap sama seperti saat zoom 1.
+    objective.setScale(1 / ZOOM);
+  }
+
+  // Pedang muncul dari titik-titik cahaya yang terkumpul, lalu melayang
+  // dengan tulisan "pick up". Ditaruh di kiri FTRMAN supaya tidak
+  // bertumpuk dengan kertas simpanan kedua di kanan.
+  private spawnSwordPickup(): void {
+    if (this.sword || !this.textures.exists("ftrman-sword")) return;
+    const s = this.place.playerScale ?? 1;
+    const x = this.player.x - 52;
+    const y = this.groundY - 26 * s;
+    // Cahaya berkumpul: titik-titik kecil tertarik ke satu titik.
+    for (let i = 0; i < 14; i++) {
+      const angle = (Math.PI * 2 * i) / 14;
+      const dist = 42 + (i % 4) * 14;
+      const dot = this.add
+        .image(x + Math.cos(angle) * dist, y + Math.sin(angle) * dist * 0.55, "outdoor-dust")
+        .setDepth(6.4)
+        .setTint(0x9fe8ff)
+        .setScale(2.6)
+        .setAlpha(0);
+      this.tweens.add({
+        targets: dot,
+        x,
+        y,
+        alpha: 1,
+        scale: 1.4,
+        delay: i * 35,
+        duration: 520,
+        ease: "Sine.easeIn",
+        onComplete: () => {
+          this.tweens.add({
+            targets: dot,
+            alpha: 0,
+            duration: 200,
+            onComplete: () => dot.destroy(),
+          });
+        },
+      });
+    }
+    this.time.delayedCall(760, () => {
+      if (!this.scene.isActive()) return;
+      const sword = this.add
+        .image(x, y, "ftrman-sword")
+        .setOrigin(0.5, 1)
+        .setDepth(6.5)
+        .setAngle(-18)
+        .setScale(0);
+      sword.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+      this.sword = sword;
+      this.tweens.add({
+        targets: sword,
+        scale: 0.8,
+        duration: 430,
+        ease: "Back.easeOut",
+      });
+      this.tweens.add({
+        targets: sword,
+        y: y - 5,
+        duration: 1200,
+        yoyo: true,
+        repeat: -1,
+        delay: 430,
+        ease: "Sine.easeInOut",
+      });
+      this.swordReady = true;
+      this.buildSwordPrompt(x, y);
+    });
+  }
+
+  private buildSwordPrompt(x: number, y: number): void {
+    const label = smooth(
+      this.add.text(0, 0, t("pick up", "pick up"), textStyle(15, 3)).setOrigin(0.5, 0.5)
+    );
+    const key = smooth(
+      this.add
+        .text(0, 16, "[F]", textStyle(12, 3))
+        .setOrigin(0.5, 0.5)
+        .setColor("#ffd08a")
+    );
+    this.swordPrompt = this.add
+      .container(x, y - 74, [label, key])
+      .setDepth(11)
+      .setVisible(false);
+  }
+
+  // F ditekan di dekat pedang: pedang terbang ke tangan, lalu F4 menyuruh
+  // lanjut ("ayo kita lanjutkan tuan"). Setelah itu panel tujuan muncul.
+  private pickUpSword(): void {
+    const sword = this.sword;
+    if (!sword) return;
+    this.swordReady = false;
+    this.swordPrompt?.destroy();
+    this.swordPrompt = undefined;
+    this.tweens.killTweensOf(sword);
+    const s = this.place.playerScale ?? 1;
+    this.tweens.add({
+      targets: sword,
+      x: this.player.x + 13 * s,
+      y: this.groundY - 28 * s,
+      angle: -22,
+      scale: 0.8,
+      duration: 420,
+      ease: "Sine.easeOut",
+      onComplete: () => {
+        markSwordHeld();
+        // Langsung ganti ke gambar FTRMAN yang memegang pedang.
+        this.enableSwordMode();
+        this.interactBlockedUntil = 0;
+        this.openChat("sword_end");
+        const afterSword = () => {
+          this.showObjectiveHud(false);
+          // Setelah dialog selesai, zombie pertama muncul dari kanan.
+          this.scheduleZombie(2600);
+        };
+        if (this.dialogOpen) {
+          this.chatEndAction = afterSword;
+        } else {
+          afterSword();
+        }
+      },
+    });
+  }
+
+  // Daftar animasi FTRMAN berpedang (global, dibuat sekali).
+  private buildSwordAnims(): void {
+    if (!this.textures.exists(SWORD_KEY)) return;
+    const defs: Array<[string, string, number, number, number]> = [
+      ["sword-walk", SWORD_KEY, 0, 5, 8],
+      ["sword-attack", SWORD_KEY, 6, 11, 14],
+      ["sword-death", SWORD_KEY, 12, 17, 8],
+      ["sword-run", SWORD_RUN_KEY, 0, 5, 14],
+    ];
+    for (const [key, sheet, start, end, frameRate] of defs) {
+      if (this.anims.exists(key)) continue;
+      if (!this.textures.exists(sheet)) continue;
+      this.anims.create({
+        key,
+        frames: this.anims.generateFrameNumbers(sheet, { start, end }),
+        frameRate,
+        repeat: key === "sword-attack" || key === "sword-death" ? 0 : -1,
+      });
+    }
+  }
+
+  // Gambar pemain sedang memakai lembar berpedang.
+  private swordSheetActive(): boolean {
+    return this.swordHeld && this.textures.exists(SWORD_KEY);
+  }
+
+  // Pedang sudah dipegang (dipakai saat ambil pedang dan saat simpanan
+  // dimuat): gambar pedang melayang prosedural dibuang, pemain langsung
+  // memakai lembar gambar ftrman-sword-sheet.png.
+  private attachSword(): void {
+    this.enableSwordMode();
+  }
+
+  private enableSwordMode(): void {
+    // Buang pedang prosedural (yang melayang/di tangan).
+    this.tweens.killTweensOf(this.sword as object);
+    this.sword?.destroy();
+    this.sword = undefined;
+    this.swordPrompt?.destroy();
+    this.swordPrompt = undefined;
+    this.swordReady = false;
+    this.swordHeld = true;
+    if (!this.textures.exists(SWORD_KEY)) return;
+    this.buildSwordAnims();
+    this.player.stop();
+    this.player.setTexture(SWORD_KEY, 0);
+    this.player.setScale((this.place.playerScale ?? 1) * SWORD_SCALE);
+    this.player.setFlipX(this.facingLeft);
+    this.playerSheet = SWORD_KEY;
+  }
+
+  // Pedang mengikuti tangan FTRMAN; sedikit bergoyang saat berjalan.
+  // Saat menebas (F), pedang diayun ke depan lalu kembali.
+  private updateSwordPose(): void {
+    const sword = this.sword;
+    if (!sword || !this.swordHeld) return;
+    const s = this.place.playerScale ?? 1;
+    const sway = this.player.anims.isPlaying
+      ? Math.sin(this.time.now / 90) * 3
+      : Math.sin(this.time.now / 620) * 1.4;
+    const dir = this.facingLeft ? -1 : 1;
+    let swing = 0;
+    if (this.swingStartAt >= 0) {
+      const p = (this.time.now - this.swingStartAt) / SWING_MS;
+      if (p >= 1) {
+        this.swingStartAt = -1;
+      } else {
+        swing = Math.sin(Math.PI * Phaser.Math.Clamp(p, 0, 1)) * 110;
+      }
+    }
+    sword.setScale(0.8);
+    sword.setFlipX(this.facingLeft);
+    sword.setAngle(dir * (-22 + swing) + (swing ? 0 : sway));
+    sword.setPosition(this.player.x + dir * 13 * s, this.groundY - 28 * s);
+  }
+
+  // --- Zombie -----------------------------------------------------------
+
+  // Daftar animasi zombie dari tiap baris lembar gambarnya.
+  private buildZombieAnims(): void {
+    const rates: Record<string, [number, number]> = {
+      walk: [8, -1],
+      aggro: [11, -1],
+      damage: [14, 0],
+      dying: [10, 0],
+      death: [6, 0],
+    };
+    for (const row of ZOMBIE_ROWS) {
+      const key = `zombie-${row.name}`;
+      if (this.anims.exists(key)) continue;
+      const rate = rates[row.name];
+      if (!rate) continue;
+      this.anims.create({
+        key,
+        frames: Array.from({ length: row.count }, (_, i) => ({
+          key: ZOMBIE_KEY,
+          frame: `${row.name}-${i}`,
+        })),
+        frameRate: rate[0],
+        repeat: rate[1],
+      });
+    }
+  }
+
+  // Jadwalkan zombie muncul (sekali saja).
+  private scheduleZombie(delay: number): void {
+    if (!this.place.emptyBg || this.zombieScheduled || this.zombie) return;
+    if (hasZombieDefeated()) return;
+    this.zombieScheduled = true;
+    this.time.delayedCall(delay, () => {
+      this.zombieScheduled = false;
+      if (!this.scene.isActive() || this.zombie) return;
+      this.spawnZombie();
+    });
+  }
+
+  // Zombie pertama muncul dari kanan (di luar layar), lalu jalan menghampiri
+  // pemain: jalan biasa dulu, lalu agresif saat sudah dekat. `graceMs` > 0:
+  // zombie diam dulu selama itu (dipakai setelah pemain bangkit lagi).
+  private spawnZombie(graceMs = 0): void {
+    if (!this.textures.exists(ZOMBIE_KEY)) return;
+    buildZombieFrames(this);
+    this.buildZombieAnims();
+    // Titik mulai bertarung: posisi pemain saat zombie pertama muncul.
+    if (this.fightStartX === undefined) this.fightStartX = this.player.x;
+    const x = Phaser.Math.Clamp(
+      this.player.x + ZOMBIE_SPAWN_GAP,
+      this.player.x + 320,
+      this.worldW + 20
+    );
+    const shadow = this.add
+      .image(x, this.groundY, "outdoor-shadow")
+      .setOrigin(0.5, 0.5)
+      .setDepth(5.5)
+      .setScale(ZOMBIE_SCALE, 1);
+    const sprite = this.add
+      .sprite(x, this.groundY + ZOMBIE_Y_OFFSET, ZOMBIE_KEY, "aggro-0")
+      .setOrigin(0.5, 1)
+      .setScale(ZOMBIE_SCALE)
+      .setDepth(6.2)
+      .setFlipX(true);
+    sprite.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+    this.zombie = {
+      sprite,
+      shadow,
+      hp: ZOMBIE_HP,
+      state: "approach",
+      hurtUntil: 0,
+      attackUntil: 0,
+      nextAttackAt: this.time.now + 700,
+      safeUntil: graceMs > 0 ? this.time.now + graceMs : 0,
+    };
+    if (graceMs > 0) {
+      // Aman dulu: diam berdiri, belum menyerang.
+      sprite.setTexture(ZOMBIE_KEY, "walk-0");
+    } else {
+      this.playZombieAnim("zombie-aggro");
+    }
+  }
+
+  // Buang zombie yang sedang ada (dipakai saat pemain bangkit lagi).
+  private removeZombie(): void {
+    const z = this.zombie;
+    if (!z) return;
+    this.tweens.killTweensOf(z.sprite);
+    this.tweens.killTweensOf(z.shadow);
+    z.state = "dead";
+    z.sprite.destroy();
+    z.shadow.destroy();
+    this.zombie = undefined;
+  }
+
+  private playZombieAnim(key: string, force = false): void {
+    const sprite = this.zombie?.sprite;
+    if (!sprite || !sprite.active) return;
+    if (!force && sprite.anims.currentAnim?.key === key && sprite.anims.isPlaying) {
+      return;
+    }
+    sprite.play(key, force);
+  }
+
+  // Gerakkan zombie tiap frame: jalan ke pemain, lalu menyerang kalau dekat.
+  private updateZombie(delta: number): void {
+    const z = this.zombie;
+    if (!z || z.state === "dying" || z.state === "dead") return;
+    const now = this.time.now;
+    // Zombie selalu menghadap pemain (gambar aslinya menghadap kanan).
+    z.sprite.setFlipX(z.sprite.x >= this.player.x);
+    if (now < z.safeUntil || now < z.attackUntil) return;
+    if (z.state === "hurt") {
+      if (now >= z.hurtUntil) {
+        z.state = "approach";
+        this.playZombieAnim("zombie-aggro", true);
+      }
+      return;
+    }
+    const dx = z.sprite.x - this.player.x;
+    const dist = Math.abs(dx);
+    if (dist > ZOMBIE_STOP_GAP) {
+      const close = dist < 150;
+      this.playZombieAnim(close ? "zombie-aggro" : "zombie-walk");
+      const speed = close ? ZOMBIE_AGGRO_SPEED : ZOMBIE_WALK_SPEED;
+      // Jalan ke arah pemain, baik pemain di kiri maupun di kanan.
+      const dir = dx > 0 ? -1 : 1;
+      let nx = z.sprite.x + dir * speed * delta;
+      nx = Phaser.Math.Clamp(
+        nx,
+        dir < 0 ? this.player.x + ZOMBIE_STOP_GAP : 0,
+        dir > 0 ? this.player.x - ZOMBIE_STOP_GAP : this.worldW + 20
+      );
+      z.sprite.x = nx;
+      z.shadow.x = z.sprite.x;
+      return;
+    }
+    // Sudah di depan pemain: berhenti lalu menyambar.
+    this.playZombieAnim("zombie-aggro");
+    if (now < z.nextAttackAt) return;
+    z.nextAttackAt = now + ZOMBIE_ATTACK_GAP_MS;
+    z.attackUntil = now + 360;
+    const fromX = z.sprite.x;
+    const toX = this.player.x + (dx > 0 ? 26 : -26);
+    this.tweens.add({
+      targets: z.sprite,
+      x: toX,
+      duration: 150,
+      yoyo: true,
+      ease: "Sine.easeIn",
+      onComplete: () => {
+        if (z.sprite.active) z.sprite.x = fromX;
+        z.shadow.x = z.sprite.x;
+      },
+      onUpdate: () => {
+        z.shadow.x = z.sprite.x;
+      },
+    });
+    this.time.delayedCall(140, () => {
+      if (!this.scene.isActive() || this.zombie !== z || z.state !== "approach") return;
+      this.damagePlayer(ZOMBIE_ATTACK_DAMAGE);
+    });
+  }
+
+  // Pemain menebas dengan F: hanya kalau pedang sudah dipegang dan zombie
+  // masih hidup. Hasilnya true = tombol F dipakai untuk menebas.
+  private trySwing(): boolean {
+    const z = this.zombie;
+    if (!this.place.emptyBg || !this.swordHeld || !z) return false;
+    if (z.state === "dying" || z.state === "dead") return false;
+    if (this.dying) return true;
+    if (this.time.now < this.nextSwingAt) return true;
+    this.nextSwingAt = this.time.now + SWING_COOLDOWN_MS;
+    this.swingStartAt = this.time.now;
+    this.swingHitDone = false;
+    // Hadapkan pemain ke zombie dulu.
+    this.facingLeft = z.sprite.x < this.player.x;
+    if (this.swordSheetActive() && this.anims.exists("sword-attack")) {
+      // Animasi serang dari lembar gambar (pedang diayun di gambar).
+      this.player.stop();
+      this.player.setFlipX(this.facingLeft);
+      this.player.play("sword-attack", true);
+    } else {
+      this.playerSheet = this.facingLeft
+        ? PLAYER_KEY_WALK_LEFT
+        : PLAYER_KEY_WALK_RIGHT;
+      this.drawSlashArc();
+    }
+    return true;
+  }
+
+  // Busur cahaya tipis di depan pemain saat menebas.
+  private drawSlashArc(): void {
+    const s = this.place.playerScale ?? 1;
+    const dir = this.facingLeft ? -1 : 1;
+    const cx = this.player.x;
+    const cy = this.groundY - 32 * s;
+    const g = this.add.graphics().setDepth(6.55);
+    g.lineStyle(5, 0xcfeeff, 0.95);
+    g.beginPath();
+    if (dir > 0) g.arc(cx, cy, 42, -1.5, 0.4, false);
+    else g.arc(cx, cy, 42, Math.PI + 1.5, Math.PI - 0.4, true);
+    g.strokePath();
+    this.tweens.add({
+      targets: g,
+      alpha: 0,
+      duration: 240,
+      ease: "Sine.easeOut",
+      onComplete: () => g.destroy(),
+    });
+  }
+
+  // Cek ayunan pedang: kalau zombie ada dalam jangkauan, kena damage.
+  private updateSwing(): void {
+    if (this.swingStartAt < 0) return;
+    const p = (this.time.now - this.swingStartAt) / SWING_MS;
+    if (p >= 1) {
+      this.swingStartAt = -1;
+      return;
+    }
+    if (this.swingHitDone) return;
+    if (p < 0.45) return;
+    this.swingHitDone = true;
+    const z = this.zombie;
+    if (!z || z.state !== "approach") return;
+    const dir = this.facingLeft ? -1 : 1;
+    const dx = (z.sprite.x - this.player.x) * dir;
+    if (dx < -24 || dx > 86) return;
+    this.hitZombie();
+  }
+
+  // Pedang kena zombie: kurangi HP, zombie kena animasi TAKING DAMAGE dan
+  // terdorong sedikit. Tiga tebasan mengalahkannya.
+  private hitZombie(): void {
+    const z = this.zombie;
+    if (!z || z.state !== "approach") return;
+    z.hp -= SWORD_DAMAGE;
+    // Kilau putih kecil di badan zombie.
+    const spark = this.add
+      .image(z.sprite.x, z.sprite.y - 26 * ZOMBIE_SCALE, "outdoor-dust")
+      .setTint(0xffffff)
+      .setScale(6)
+      .setDepth(6.8);
+    this.tweens.add({
+      targets: spark,
+      alpha: 0,
+      scale: 9,
+      duration: 220,
+      onComplete: () => spark.destroy(),
+    });
+    if (z.hp <= 0) {
+      this.defeatZombie();
+      return;
+    }
+    z.state = "hurt";
+    z.hurtUntil = this.time.now + 400;
+    this.playZombieAnim("zombie-damage", true);
+    const side = z.sprite.x >= this.player.x ? 1 : -1;
+    const pushed = z.sprite.x + side * 18;
+    const nx =
+      side > 0
+        ? Phaser.Math.Clamp(pushed, this.player.x + ZOMBIE_STOP_GAP, this.worldW + 20)
+        : Phaser.Math.Clamp(pushed, 0, this.player.x - ZOMBIE_STOP_GAP);
+    this.tweens.add({
+      targets: z.sprite,
+      x: nx,
+      duration: 160,
+      ease: "Sine.easeOut",
+      onUpdate: () => {
+        z.shadow.x = z.sprite.x;
+      },
+    });
+    z.shadow.x = nx;
+  }
+
+  // Zombie kalah: animasi DYING lalu DEATH, memudar, lalu dialog masuk.
+  private defeatZombie(): void {
+    const z = this.zombie;
+    if (!z) return;
+    z.state = "dying";
+    this.playZombieAnim("zombie-dying", true);
+    this.time.delayedCall(920, () => {
+      if (!z.sprite.active || z.state !== "dying") return;
+      this.playZombieAnim("zombie-death", true);
+    });
+    this.time.delayedCall(1500, () => {
+      if (this.zombie !== z || z.state !== "dying") return;
+      z.state = "dead";
+      this.tweens.add({
+        targets: [z.sprite, z.shadow],
+        alpha: 0,
+        duration: 420,
+        ease: "Sine.easeOut",
+        onComplete: () => {
+          z.sprite.destroy();
+          z.shadow.destroy();
+          if (this.zombie === z) this.zombie = undefined;
+        },
+      });
+      this.time.delayedCall(700, () => {
+        if (!this.scene.isActive()) return;
+        markZombieDefeated();
+        // Dialog masuk sendiri setelah zombie kalah.
+        this.openChat("zombie1");
+        if (this.dialogOpen) {
+          this.chatEndAction = () => this.showHpHud();
+        } else {
+          this.showHpHud();
+        }
+      });
+    });
+  }
+
+  // Zombie menyerang pemain: HP berkurang, pemain berkedip merah sebentar.
+  private damagePlayer(amount: number): void {
+    if (this.dying) return;
+    this.playerHp = Math.max(0, this.playerHp - amount);
+    this.player.setTint(0xff8080);
+    this.time.delayedCall(150, () => {
+      if (this.player.active && !this.dying) this.player.clearTint();
+    });
+    if (this.playerHp <= 0) this.startPlayerDeath();
+  }
+
+  // HP habis: putar animasi mati (baris Death di lembar berpedang), lalu
+  // pemain mengulang ke titik mulai bertarung dengan HP penuh.
+  private startPlayerDeath(): void {
+    if (this.dying) return;
+    this.dying = true;
+    this.swingStartAt = -1;
+    this.nextSwingAt = this.time.now + 2500;
+    this.player.stop();
+    this.player.clearTint();
+    if (this.anims.exists("sword-death")) {
+      this.player.setFlipX(this.facingLeft);
+      this.player.play("sword-death", true);
+    }
+    // Zombie berhenti dulu selama pemain jatuh.
+    if (this.zombie) this.zombie.attackUntil = this.time.now + 5000;
+    this.time.delayedCall(1500, () => {
+      if (!this.scene.isActive()) return;
+      this.cameras.main.fadeOut(260, 0, 0, 0);
+      this.cameras.main.once(
+        Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE,
+        () => {
+          this.resetFight();
+          this.cameras.main.fadeIn(260, 0, 0, 0);
+        }
+      );
+    });
+  }
+
+  // Ulang pertarungan: pemain balik ke titik mulai bertarung, HP penuh,
+  // zombie muncul lagi dari kanan dan diam dulu (aman, tidak langsung
+  // menyerang).
+  private resetFight(): void {
+    const startX = this.fightStartX ?? this.place.startX;
+    this.player.x = Phaser.Math.Clamp(
+      startX,
+      PLAYER_FRAME_W / 2 + 6,
+      this.worldW - PLAYER_FRAME_W / 2 - 6
+    );
+    this.shadow.x = this.player.x;
+    this.shadow.y = this.groundY;
+    this.playerHp = 100;
+    this.hpBarShown = 100;
+    this.drawHpBar();
+    this.dying = false;
+    this.facingLeft = false;
+    this.swingStartAt = -1;
+    this.removeZombie();
+    if (this.swordSheetActive()) {
+      this.enableSwordMode();
+    } else {
+      this.playerSheet = PLAYER_KEY_WALK_RIGHT;
+      this.player.setTexture(this.playerSheet, 0);
+      this.player.setScale(this.place.playerScale ?? 1);
+      this.player.setFlipX(false);
+    }
+    if (hasSwordHeld() && !hasZombieDefeated()) {
+      this.time.delayedCall(800, () => {
+        if (this.scene.isActive() && !this.zombie && !hasZombieDefeated()) {
+          // 2 detik aman dulu sebelum zombie mulai bergerak.
+          this.spawnZombie(2000);
+        }
+      });
+    }
+  }
+
+  // --- Bar HP (kiri bawah) ---------------------------------------------
+  // Lingkaran potret karakter di paling kiri, nama di atas, dan bar merah
+  // miring di kanannya. Tampil setelah dialog zombie selesai, lalu tetap
+  // ada.
+  private showHpHud(): void {
+    if (this.hpDisplay || !this.place.emptyBg) return;
+    drawHudPortrait(this, "hud-portrait");
+    const items: Phaser.GameObjects.GameObject[] = [];
+    items.push(this.add.image(0, 0, "hud-portrait").setOrigin(0, 1));
+    items.push(
+      crisp(
+        this.add
+          .text(64, -46, "FTRMAN", {
+            fontFamily: "Arial, Helvetica, sans-serif",
+            fontStyle: "bold",
+            fontSize: "12px",
+            color: "#ffffff",
+            stroke: "#0b1220",
+            strokeThickness: 3,
+          })
+          .setOrigin(0, 1)
+      )
+    );
+    this.hpBar = this.add.graphics();
+    items.push(this.hpBar);
+    this.hpDisplay = this.add.container(0, 0, items).setDepth(31);
+    this.hpBarShown = this.playerHp;
+    this.drawHpBar();
+    this.updateHudLayout();
+  }
+
+  private drawHpBar(): void {
+    const g = this.hpBar;
+    if (!g) return;
+    g.clear();
+    const x = 66;
+    const w = 172;
+    const top = -44;
+    const bot = -26;
+    const slant = 9;
+    // Garis putih tipis di luar supaya bar tetap jelas di latar gelap.
+    g.fillStyle(0xffffff, 0.92);
+    const v = (px: number, py: number) => new Phaser.Math.Vector2(px, py);
+    g.fillPoints(
+      [v(x - 2, top - 2), v(x + w + slant + 2, top - 2), v(x + w + 2, bot + 2), v(x - 2, bot + 2)],
+      true
+    );
+    // Bingkai hitam.
+    g.fillStyle(0x0b0b0b, 1);
+    g.fillPoints(
+      [v(x, top), v(x + w + slant, top), v(x + w, bot), v(x, bot)],
+      true
+    );
+    // Isi merah sesuai HP (0-100).
+    const p = Phaser.Math.Clamp(this.hpBarShown / 100, 0, 1);
+    const inner = w * p;
+    if (inner > 4) {
+      g.fillStyle(0xe02020, 1);
+      g.fillPoints(
+        [
+          v(x + 2, top + 2),
+          v(x + 2 + inner + slant * p, top + 2),
+          v(x + 2 + inner, bot - 2),
+          v(x + 2, bot - 2),
+        ],
+        true
+      );
+    }
+  }
+
+  // Bar HP menempel di kiri bawah layar (ikut kamera tiap frame).
+  private updateHudLayout(): void {
+    const hud = this.hpDisplay;
+    if (!hud) return;
+    if (Math.abs(this.hpBarShown - this.playerHp) > 0.2) {
+      this.hpBarShown += (this.playerHp - this.hpBarShown) * 0.18;
+      if (Math.abs(this.hpBarShown - this.playerHp) < 0.6) {
+        this.hpBarShown = this.playerHp;
+      }
+      this.drawHpBar();
+    }
+    const cam = this.cameras.main;
+    cam.preRender();
+    const view = cam.worldView;
+    hud.setPosition(view.x + 8, view.bottom - 6);
+    // Bar HP diperkecil supaya tidak terlalu besar di layar.
+    hud.setScale((1 / ZOOM) * 0.68);
+  }
+
   // Layar judul bisa diloncati: F, Esc, Spasi, atau sentuhan layar.
   private updateChapter(): void {
     if (this.chapterClosing) return;
@@ -1335,20 +3062,37 @@ export default class OutdoorScene extends Phaser.Scene {
     items.push(panel);
 
     // Setiap pembicara punya gambar: Fathir potret kepala-dada, FTRMAN
-    // memakai foto FTRMAN-action.png (sama seperti dialog Jepri).
+    // memakai foto FTRMAN-action.png (sama seperti dialog Jepri). Foto F4
+    // baru muncul setelah F4 memperkenalkan dirinya; sebelum itu (suara
+    // "misterius") tidak ada potret sama sekali.
     const isFathir = node.speaker === "fathir";
-    const portraitKey = isFathir ? "fathir-portrait" : "ftrman-action";
-    const portraitSrc = this.textures
-      .get(portraitKey)
-      .getSourceImage() as HTMLImageElement;
-    const portraitW = Math.round(portraitH * (portraitSrc.width / portraitSrc.height));
-    const portrait = this.add
-      .image(boxX + 8, boxY + 2, portraitKey)
-      .setOrigin(0, 1);
-    portrait.setDisplaySize(portraitW, portraitH);
-    portrait.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
-    items.push(portrait);
-    const nameX = boxX + 8 + portraitW + 6;
+    const hasPortrait = node.speaker !== "misterius";
+    const portraitKey = isFathir
+      ? "fathir-portrait"
+      : node.speaker === "f4"
+        ? "f4-portrait"
+        : "ftrman-action";
+    const speakerName = isFathir
+      ? this.place.npc?.name ?? "Fathir"
+      : node.speaker === "f4"
+        ? "F4"
+        : node.speaker === "misterius"
+          ? t("???", "???")
+          : "FTRMAN";
+    let portraitW = 0;
+    if (hasPortrait) {
+      const portraitSrc = this.textures
+        .get(portraitKey)
+        .getSourceImage() as HTMLImageElement;
+      portraitW = Math.round(portraitH * (portraitSrc.width / portraitSrc.height));
+      const portrait = this.add
+        .image(boxX + 8, boxY + 2, portraitKey)
+        .setOrigin(0, 1);
+      portrait.setDisplaySize(portraitW, portraitH);
+      portrait.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+      items.push(portrait);
+    }
+    const nameX = hasPortrait ? boxX + 8 + portraitW + 6 : boxX + 12;
 
     // Nama kecil persis di samping gambar, di tepi atas kotak.
     items.push(
@@ -1357,7 +3101,7 @@ export default class OutdoorScene extends Phaser.Scene {
           .text(
             nameX,
             boxY - 2,
-            isFathir ? this.place.npc!.name : "FTRMAN",
+            speakerName,
             {
               fontFamily: "Arial, Helvetica, sans-serif",
               fontStyle: "bold",
@@ -1386,8 +3130,12 @@ export default class OutdoorScene extends Phaser.Scene {
       })
     );
     items.push(body);
-    this.dialogTyper = typeText(this, body, t(node.text, node.textEn), {
-      speed: 20,
+    const dialogLine = t(node.text, node.textEn);
+    // Teks pendek diketik lebih cepat supaya dialog singkat tidak terasa lama.
+    const typeSpeed =
+      dialogLine.length <= 32 ? 7 : dialogLine.length <= 64 ? 12 : 18;
+    this.dialogTyper = typeText(this, body, dialogLine, {
+      speed: typeSpeed,
     });
 
     if (node.choices?.length) {
@@ -1476,9 +3224,196 @@ export default class OutdoorScene extends Phaser.Scene {
       items.push(hint);
     }
 
+    // Tombol kecil "skip" di bawah kiri kotak dialog. Ditekan = muncul
+    // peringatan dulu, bukan langsung meloncati adegan.
+    const skipLabel = crisp(
+      this.add
+        .text(boxX + 6, boxY + boxH + 16, t("skip", "skip"), {
+          fontFamily: "Arial, Helvetica, sans-serif",
+          fontStyle: "bold",
+          fontSize: "13px",
+          color: "#9fb3c8",
+          stroke: "#0b1220",
+          strokeThickness: 3,
+        })
+        .setOrigin(0, 1)
+    );
+    const skipHit = this.add
+      .rectangle(boxX + 2, boxY + boxH + 12, 44, 18, 0xffffff, 0)
+      .setOrigin(0, 0.5)
+      .setInteractive({ useHandCursor: true });
+    skipHit.on("pointerdown", () => this.openSkipConfirm());
+    items.push(skipHit);
+    items.push(skipLabel);
+
     this.dialog = this.add.container(0, 0, items).setDepth(20);
     this.dialogOpenedAt = this.time.now;
     this.refreshChatChoices();
+  }
+
+  // Peringatan "skip?": panel kecil di tengah layar dengan teks kecil di
+  // bawahnya. Pemain memilih "ya, skip" (dialog diloncati ke akhirnya)
+  // atau "batal" (kembali ke dialog).
+  private openSkipConfirm(): void {
+    if (this.skipConfirm || !this.dialogOpen) return;
+    const view = this.cameras.main.worldView;
+    const w = Math.min(view.width - 60, 360);
+    const h = 170;
+    const items: Phaser.GameObjects.GameObject[] = [];
+
+    // Gelapkan layar; klik di sini tidak melakukan apa-apa.
+    const dim = this.add
+      .rectangle(0, 0, view.width + 40, view.height + 40, 0x000000, 0.55)
+      .setOrigin(0.5, 0.5)
+      .setInteractive();
+    items.push(dim);
+
+    const panel = this.add.graphics();
+    panel.fillStyle(0x0b1220, 0.96);
+    panel.fillRoundedRect(-w / 2, -h / 2, w, h, 10);
+    panel.lineStyle(2, 0xffd08a, 0.95);
+    panel.strokeRoundedRect(-w / 2 + 1, -h / 2 + 1, w - 2, h - 2, 10);
+    items.push(panel);
+
+    items.push(
+      smooth(
+        this.add
+          .text(0, -h / 2 + 26, "skip?", {
+            fontFamily: "Arial, Helvetica, sans-serif",
+            fontStyle: "bold",
+            fontSize: "24px",
+            color: "#ffd08a",
+          })
+          .setOrigin(0.5, 0.5)
+      )
+    );
+
+    // Teks kecil: kenapa adegan ini sebaiknya tidak diloncati.
+    items.push(
+      crisp(
+        this.add
+          .text(
+            -w / 2 + 14,
+            -h / 2 + 44,
+            t(
+              "apakah anda yakin ingin skip? karena adegan ini tidak bisa diulang secara langsung",
+              "are you sure you want to skip? this scene cannot be replayed directly"
+            ),
+            {
+              fontFamily: "Arial, Helvetica, sans-serif",
+              fontSize: "12px",
+              color: "#c9d4e2",
+              wordWrap: { width: w - 28 },
+              lineSpacing: 3,
+            }
+          )
+          .setOrigin(0, 0)
+      )
+    );
+
+    const options = [
+      t("ya, skip", "yes, skip"),
+      t("batal", "cancel"),
+    ];
+    const rowH = 26;
+    // Dua baris pilihan di bawah teks kecil, di atas petunjuk tombol.
+    const firstY = h / 2 - 55;
+    this.skipConfirmRows = options.map((label, i) => {
+      const row = crisp(
+        this.add
+          .text(-w / 2 + 40, firstY + i * rowH, label, {
+            fontFamily: "Arial, Helvetica, sans-serif",
+            fontStyle: "bold",
+            fontSize: "16px",
+            color: "#ffffff",
+          })
+          .setOrigin(0, 0.5)
+      );
+      const hit = this.add
+        .rectangle(-w / 2 + 20, firstY + i * rowH, w - 40, rowH, 0xffffff, 0)
+        .setOrigin(0, 0.5)
+        .setInteractive({ useHandCursor: true });
+      hit.on("pointerdown", () => {
+        this.skipConfirmIndex = i;
+        this.confirmSkipChoice();
+      });
+      items.push(hit);
+      items.push(row);
+      return row;
+    });
+
+    this.skipConfirmCursor = crisp(
+      this.add
+        .text(-w / 2 + 22, firstY, "\u25b6", {
+          fontFamily: "Arial, Helvetica, sans-serif",
+          fontSize: "11px",
+          color: "#ffd08a",
+        })
+        .setOrigin(0, 0.5)
+    );
+    items.push(this.skipConfirmCursor);
+    items.push(
+      crisp(
+        this.add
+          .text(w / 2 - 12, h / 2 - 6, t("[W/S] pilih", "[W/S] choose"), {
+            fontFamily: "Arial, Helvetica, sans-serif",
+            fontSize: "10px",
+            color: "#9fb3c8",
+          })
+          .setOrigin(1, 1)
+      )
+    );
+
+    this.skipConfirmIndex = 1;
+    this.skipConfirm = this.add
+      .container(view.centerX, view.centerY, items)
+      .setDepth(40);
+    this.refreshSkipConfirm();
+  }
+
+  private refreshSkipConfirm(): void {
+    this.skipConfirmRows.forEach((row, i) => {
+      row.setColor(i === this.skipConfirmIndex ? "#ffffff" : "#b8c2cf");
+    });
+    // Panah kecil mengikuti baris yang dipilih.
+    const row = this.skipConfirmRows[this.skipConfirmIndex];
+    if (this.skipConfirmCursor && row) this.skipConfirmCursor.y = row.y;
+  }
+
+  private closeSkipConfirm(): void {
+    this.skipConfirm?.destroy();
+    this.skipConfirm = undefined;
+    this.skipConfirmRows = [];
+    this.skipConfirmCursor = undefined;
+    this.skipConfirmIndex = 0;
+  }
+
+  private confirmSkipChoice(): void {
+    const wantSkip = this.skipConfirmIndex === 0;
+    this.closeSkipConfirm();
+    if (!wantSkip) return;
+    // Loncat ke akhir dialog: aksi lanjutan cerita (kalau ada) tetap jalan.
+    this.closeChat();
+  }
+
+  private updateSkipConfirm(): void {
+    const up =
+      Phaser.Input.Keyboard.JustDown(this.keyUp) ||
+      Phaser.Input.Keyboard.JustDown(this.keyW);
+    const down =
+      Phaser.Input.Keyboard.JustDown(this.keyDown) ||
+      Phaser.Input.Keyboard.JustDown(this.keyS);
+    if (up || down) {
+      this.skipConfirmIndex = this.skipConfirmIndex === 0 ? 1 : 0;
+      this.refreshSkipConfirm();
+    }
+    if (
+      Phaser.Input.Keyboard.JustDown(this.keyF) ||
+      touchInput.interactPressed
+    ) {
+      touchInput.interactPressed = false;
+      this.confirmSkipChoice();
+    }
   }
 
   private refreshChatChoices(): void {
@@ -1566,6 +3501,12 @@ export default class OutdoorScene extends Phaser.Scene {
     this.dialogChoiceRows = [];
     this.dialogChoiceCursor = undefined;
     this.dialogOpen = false;
+    // Peringatan skip ikut ditutup bersama dialognya.
+    this.closeSkipConfirm();
+    // Lanjutan cerita F4 (mis. memunculkan pedang). Diambil dulu supaya
+    // tidak ikut terpanggil dua kali.
+    const endAction = this.chatEndAction;
+    this.chatEndAction = undefined;
     // Percakapan berita selesai (diterima atau ditolak): ajakan otomatis
     // tidak diulang lagi saat pemain keluar rumah.
     if (this.pendingNewsTalk) {
@@ -1577,15 +3518,19 @@ export default class OutdoorScene extends Phaser.Scene {
     // Baru selesai mengobrol: kalau ajakan diterima, kertas save melayang
     // muncul di depan muka bis.
     this.maybeSpawnPaper();
+    endAction?.();
   }
 
   // Munculkan kertas save melayang di depan muka bis. Syarat: tempat ini
   // punya bis (scene House), mode player, ajakan Fathir sudah diterima,
   // dan kertas belum dipakai buat menyimpan di sesi ini.
+  // Kertas ditaruh di depth 7, di depan pemain (depth 6): pemain selalu
+  // lewat di depan kertas, tidak pernah di belakangnya.
   private maybeSpawnPaper(): void {
     if (this.paper || !this.place.bus || this.place.bus.locked) return;
     if (!isPlayerMode()) return;
     if (!hasFathirTripAccepted() || hasPaperUsed()) return;
+    this.paperX = PAPER_X;
     drawSavePaper(this, "save-paper");
     const startX = this.place.npc?.x ?? PAPER_X;
     const targetY = this.groundY - PAPER_ABOVE_GROUND;
@@ -1605,7 +3550,7 @@ export default class OutdoorScene extends Phaser.Scene {
     // Kertas muncul dari arah Fathir, lalu turun ke depan muka bis.
     this.paper = this.add
       .container(startX, targetY - 70, [paperImg])
-      .setDepth(11)
+      .setDepth(7)
       .setAlpha(0);
     // Terbang dari arah Fathir ke depan muka bis, lalu melayang pelan.
     this.tweens.add({
@@ -1631,12 +3576,75 @@ export default class OutdoorScene extends Phaser.Scene {
     });
   }
 
-  // Interact kertas: React membuka popup kertas (mode save game).
+  // Munculkan kertas save kedua di TempatKosong, tepat di kanan spawn
+  // FTRMAN. Dipanggil sekali setelah animasi bangun selesai (titik frame
+  // 8 / "di mana ini?"). Syarat: tempat kosong ini, mode player, dan
+  // kertas kedua belum dipakai buat menyimpan di sesi ini. Depth 7 sama
+  // seperti kertas pertama: pemain selalu lewat di depan kertas.
+  private maybeSpawnPaper2(): void {
+    if (this.paper2 || !this.place.emptyBg || !hasMeteorFallen()) return;
+    if (!isPlayerMode()) return;
+    if (hasPaper2Used()) return;
+    drawSavePaper(this, "save-paper2");
+    const targetY = this.groundY - PAPER_ABOVE_GROUND;
+    const paperImg = this.add.image(0, 0, "save-paper2").setOrigin(0.5, 0.5);
+    paperImg.setInteractive({ useHandCursor: true });
+    paperImg.on("pointerdown", () => this.openSavePaper2());
+    const label = smooth(
+      this.add.text(0, 0, t("ambil kertas", "take paper"), textStyle(15, 3)).setOrigin(0.5, 0.5)
+    );
+    const keyHint = smooth(
+      this.add.text(0, 16, "[F]", textStyle(12, 3)).setOrigin(0.5, 0.5).setColor("#ffd08a")
+    );
+    this.paper2Prompt = this.add
+      .container(PAPER2_X, targetY - 52, [label, keyHint])
+      .setDepth(11)
+      .setVisible(false);
+    // Muncul dari tanah di kanan spawn, lalu melayang pelan.
+    this.paper2 = this.add
+      .container(PAPER2_X, targetY + 40, [paperImg])
+      .setDepth(7)
+      .setAlpha(0);
+    this.tweens.add({
+      targets: this.paper2,
+      y: targetY,
+      alpha: 1,
+      angle: 6,
+      duration: 700,
+      ease: "Sine.easeOut",
+      onComplete: () => {
+        if (!this.paper2) return;
+        this.tweens.add({
+          targets: this.paper2,
+          y: targetY - 6,
+          angle: -4,
+          duration: 1300,
+          yoyo: true,
+          repeat: -1,
+          ease: "Sine.easeInOut",
+        });
+      },
+    });
+  }
+
+  // Interact kertas pertama: React membuka popup kertas (mode save game).
   private openSavePaper(): void {
     this.paperPrompt?.setVisible(false);
     this.game.events.emit("ftrman:open-save-paper", {
       scene: this.place.key,
-      spawnX: Math.round(this.player.x),
+      spawnX: Math.round(this.paperX),
+      paper: 1,
+    });
+  }
+
+  // Interact kertas kedua (TempatKosong, "di mana ini?"): React membuka
+  // popup kertas yang sama, tapi sinkron ke simpanan kedua.
+  private openSavePaper2(): void {
+    this.paper2Prompt?.setVisible(false);
+    this.game.events.emit("ftrman:open-save-paper", {
+      scene: this.place.key,
+      spawnX: PAPER2_X,
+      paper: 2,
     });
   }
 
@@ -1686,22 +3694,60 @@ export default class OutdoorScene extends Phaser.Scene {
   update(_time: number, delta: number): void {
     if (this.leaving) return;
 
+    // Panel tujuan dan bar HP selalu menempel di layar, dan pedang yang
+    // sudah dipegang selalu ikut tangan FTRMAN.
+    this.updateObjectiveLayout();
+    this.updateHudLayout();
+    this.updateSwordPose();
+
+    // --- Pemain sedang jatuh (HP habis): tunggu animasi mati selesai ---
+    if (this.dying) {
+      this.attackQueued = false;
+      return;
+    }
+
+    // --- Animasi bangun masih diputar: pemain belum bisa jalan ---
+    if (this.wakeUpPlaying) {
+      this.attackQueued = false;
+      return;
+    }
+
     // --- Layar judul chapter masih tampil: pemain belum bisa jalan ---
     if (this.chapterOpen) {
+      this.attackQueued = false;
       this.updateChapter();
       return;
     }
 
-    // --- Dialog Fathir terbuka: pemain berhenti, input untuk dialog saja ---
+    // --- Peringatan "skip?" terbuka: pilih dulu, dialog belum lanjut ---
+    if (this.skipConfirm) {
+      this.attackQueued = false;
+      this.updateSkipConfirm();
+      return;
+    }
+
+    // --- Dialog terbuka: pemain berhenti, input untuk dialog saja ---
     if (this.dialogOpen) {
+      this.attackQueued = false;
       this.updateChat();
       return;
     }
 
     // --- Menu bis sedang terbuka: pemain berhenti, input untuk menu saja ---
     if (this.menuOpen) {
+      this.attackQueued = false;
       this.updateMenu();
       return;
+    }
+
+    // --- Zombie + ayunan pedang ---
+    this.updateSwing();
+    this.updateZombie(delta);
+
+    // Klik kiri = serang. Hanya jalan kalau pedang dipegang dan zombie ada.
+    if (this.attackQueued) {
+      this.attackQueued = false;
+      if (this.trySwing()) return;
     }
 
     const left =
@@ -1727,29 +3773,53 @@ export default class OutdoorScene extends Phaser.Scene {
 
       // Mentok di tepi = tidak benar-benar jalan, jadi jangan pakai animasi lari.
       if (stepped) {
-        const animKey = running
-          ? left
-            ? "run-left"
-            : "run-right"
-          : left
-          ? "walk-left"
-          : "walk-right";
-        this.playerSheet = running
-          ? left
-            ? PLAYER_KEY_RUN_LEFT
-            : PLAYER_KEY_RUN_RIGHT
-          : left
-          ? PLAYER_KEY_WALK_LEFT
-          : PLAYER_KEY_WALK_RIGHT;
-        // `isPlaying` dicek juga: setelah menu bis, animasi dihentikan dan harus
-        // dimainkan lagi walau nama animasinya sama.
-        if (
-          this.player.anims.currentAnim?.key !== animKey ||
-          !this.player.anims.isPlaying
-        ) {
-          this.player.play(animKey);
+        if (this.swordSheetActive()) {
+          // Jalan/lari sambil memegang pedang (lembar gambar berpedang).
+          const animKey = running ? "sword-run" : "sword-walk";
+          this.playerSheet = animKey;
+          this.player.setFlipX(this.facingLeft);
+          if (
+            this.player.anims.currentAnim?.key !== animKey ||
+            !this.player.anims.isPlaying
+          ) {
+            this.player.play(animKey, true);
+          }
+          this.player.anims.timeScale = 1;
+        } else {
+          const animKey = running
+            ? left
+              ? "run-left"
+              : "run-right"
+            : left
+            ? "walk-left"
+            : "walk-right";
+          this.playerSheet = running
+            ? left
+              ? PLAYER_KEY_RUN_LEFT
+              : PLAYER_KEY_RUN_RIGHT
+            : left
+            ? PLAYER_KEY_WALK_LEFT
+            : PLAYER_KEY_WALK_RIGHT;
+          // `isPlaying` dicek juga: setelah menu bis, animasi dihentikan dan harus
+          // dimainkan lagi walau nama animasinya sama.
+          if (
+            this.player.anims.currentAnim?.key !== animKey ||
+            !this.player.anims.isPlaying
+          ) {
+            this.player.play(animKey);
+          }
+          this.player.anims.timeScale = 1;
         }
+      } else if (this.swordSheetActive()) {
+        // Diam di tepi sambil memegang pedang.
         this.player.anims.timeScale = 1;
+        this.lastPuffAt = 0;
+        this.player.setFlipX(this.facingLeft);
+        if (this.swingStartAt < 0) {
+          this.player.stop();
+          this.player.setTexture(SWORD_KEY, 0);
+        }
+        this.playerSheet = SWORD_KEY;
       } else {
         this.player.stop();
         this.player.anims.timeScale = 1;
@@ -1781,14 +3851,25 @@ export default class OutdoorScene extends Phaser.Scene {
         });
       }
     } else {
-      this.player.stop();
       this.player.anims.timeScale = 1;
       this.lastPuffAt = 0;
-      // Berhenti selalu kembali ke pose berdiri (walk frame 0), walau barusan lari.
-      this.playerSheet = this.facingLeft
-        ? PLAYER_KEY_WALK_LEFT
-        : PLAYER_KEY_WALK_RIGHT;
-      this.player.setTexture(this.playerSheet, 0);
+      if (this.swordSheetActive()) {
+        // Berhenti sambil memegang pedang: pose berdiri berpedang. Kalau
+        // sedang menebas, biarkan animasi serang selesai dulu.
+        this.player.setFlipX(this.facingLeft);
+        if (this.swingStartAt < 0) {
+          this.player.stop();
+          this.player.setTexture(SWORD_KEY, 0);
+        }
+        this.playerSheet = SWORD_KEY;
+      } else {
+        this.player.stop();
+        // Berhenti selalu kembali ke pose berdiri (walk frame 0), walau barusan lari.
+        this.playerSheet = this.facingLeft
+          ? PLAYER_KEY_WALK_LEFT
+          : PLAYER_KEY_WALK_RIGHT;
+        this.player.setTexture(this.playerSheet, 0);
+      }
     }
 
     this.shadow.x = this.player.x;
@@ -1807,7 +3888,13 @@ export default class OutdoorScene extends Phaser.Scene {
     const friend = this.place.npc;
     const nearFriend = !!friend && Math.abs(this.player.x - friend.x) <= 46;
     const nearPaper =
-      !!this.paper && Math.abs(this.player.x - PAPER_X) <= PAPER_NEAR;
+      !!this.paper && Math.abs(this.player.x - this.paperX) <= PAPER_NEAR;
+    const nearPaper2 =
+      !!this.paper2 && Math.abs(this.player.x - PAPER2_X) <= PAPER2_NEAR;
+    const nearSword =
+      !!this.sword &&
+      this.swordReady &&
+      Math.abs(this.player.x - this.sword.x) <= 46;
     // Kalau ada bis yang bisa dinaiki, petunjuk kiri diganti petunjuk bis.
     // Bis terkunci (Malang) tidak punya petunjuk, jadi tulisan tepi kiri tetap ada.
     const busOwnsLeftEdge = !!bus && !bus.locked;
@@ -1818,6 +3905,11 @@ export default class OutdoorScene extends Phaser.Scene {
     if (nearRight) this.rightPrompt.y = this.groundY - 130 + this.bob();
     if (bus) this.busPrompt.setVisible(nearBus && !nearDoor && !nearPaper);
     this.paperPrompt?.setVisible(nearPaper && !nearDoor);
+    this.paper2Prompt?.setVisible(nearPaper2 && !nearDoor);
+    this.swordPrompt?.setVisible(nearSword);
+    if (nearSword && this.swordPrompt && this.sword) {
+      this.swordPrompt.y = this.sword.y - 74 + this.bob();
+    }
     this.friendPrompt?.setVisible(nearFriend && !nearDoor);
     // Petunjuk pintu rumah (mis. "masuk rumah" + [F]) selalu ikut posisi
     // pemain; sebelumnya petunjuk ini dibuat tapi tidak pernah ditampilkan.
@@ -1831,12 +3923,22 @@ export default class OutdoorScene extends Phaser.Scene {
       touchInput.interactPressed
     ) {
       touchInput.interactPressed = false;
+      // Pedang dipegang dan zombie masih hidup: F = tebas pedang.
+      if (this.trySwing()) return;
       if (nearDoor && door) {
         this.goTo(door.targetScene, door.spawnX);
         return;
       }
       if (nearPaper) {
         this.openSavePaper();
+        return;
+      }
+      if (nearPaper2) {
+        this.openSavePaper2();
+        return;
+      }
+      if (nearSword) {
+        this.pickUpSword();
         return;
       }
       if (nearFriend && this.time.now >= this.interactBlockedUntil) {

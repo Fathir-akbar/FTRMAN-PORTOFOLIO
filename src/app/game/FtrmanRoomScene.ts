@@ -22,6 +22,7 @@ import OutdoorScene, {
   HOUSE_PLACE,
   MALANG_PLACE,
   SAWAH_PLACE,
+  TEMPAT_KOSONG_PLACE,
   drawChatBubble,
 } from "./OutdoorScene";
 import MalangStoryScene from "./MalangScene";
@@ -34,6 +35,7 @@ import { touchInput } from "./touchInput";
 import { isPlayerMode } from "./saveData";
 import { subscribeLang, t } from "../lang";
 import { type Typewriter, typeText } from "./typewriter";
+import { createSkipUi, type SkipUi } from "./dialogSkip";
 
 // Berapa kali pemain sudah ngobrol dengan Jepri. Pada obrolan ke-6 Jepri
 // bicara seperti manusia (dialog rahasia), lalu hitungan mulai dari nol lagi.
@@ -566,6 +568,8 @@ export default class FtrmanRoomScene extends Phaser.Scene {
   // Kotak dialog gaya visual novel (gambar karakter + teks) di layar.
   private dialog?: Phaser.GameObjects.Container;
   private dialogTyper?: Typewriter;
+  // Tombol "skip" + peringatan "skip?" di kotak dialog.
+  private skipUi?: SkipUi;
   private dialogOpenedAt = 0;
   // Antrian dialog berurutan (misal percakapan dengan kucing).
   private dialogLines: DialogLine[] = [];
@@ -927,6 +931,11 @@ export default class FtrmanRoomScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
+    // Peringatan "skip?" terbuka: tombol W/S/F dipakai di sana dulu.
+    if (this.skipUi?.isOpen()) {
+      this.skipUi.handleKeys();
+      return;
+    }
     // Dialog terbuka: karakter berhenti jalan, tidak bisa interact apa pun.
     // Klik / tekan key apa saja buat nutup (lihat closeDialog).
     if (this.dialog) {
@@ -1275,6 +1284,16 @@ export default class FtrmanRoomScene extends Phaser.Scene {
       .zone(view.centerX, view.centerY, view.width, view.height)
       .setInteractive();
 
+    // Tombol "skip" kecil di bawah kiri kotak dialog (semua dialog).
+    this.skipUi?.destroy();
+    this.skipUi = createSkipUi(this, {
+      x: boxX + 6,
+      y: boxY + boxH - 3,
+      depth: 20,
+      fontSize: 8,
+      onSkip: () => this.closeDialog(),
+    });
+
     this.dialog = this.add.container(0, 0, [
       panel,
       portrait,
@@ -1283,6 +1302,7 @@ export default class FtrmanRoomScene extends Phaser.Scene {
       hint,
       panelHit,
       screenHit,
+      ...this.skipUi.button,
     ]);
     this.dialog.setDepth(20);
     this.dialogOpenedAt = this.time.now;
@@ -1299,6 +1319,8 @@ export default class FtrmanRoomScene extends Phaser.Scene {
     // selama dialog terbuka (update juga berhenti total saat dialog ada).
     const onKey = (event?: KeyboardEvent) => {
       if (event?.repeat) return; // tombol ditahan (auto-repeat) tidak menutup
+      // Peringatan "skip?" terbuka: tombol tidak boleh menutup dialog.
+      if (this.skipUi?.isOpen()) return;
       const code = event?.code ?? "";
       const key = (event?.key ?? "").toLowerCase();
       if (
@@ -1327,6 +1349,8 @@ export default class FtrmanRoomScene extends Phaser.Scene {
   private closeDialog(clearQueue = true): void {
     this.dialogTyper?.stop();
     this.dialogTyper = undefined;
+    this.skipUi?.destroy();
+    this.skipUi = undefined;
     if (!this.dialog) return;
     if (clearQueue) {
       this.dialogLines = [];
@@ -1365,6 +1389,7 @@ export const createFtrmanRoomGame = (
     new OutdoorScene(HOUSE_PLACE),
     new OutdoorScene(SAWAH_PLACE),
     new OutdoorScene(MALANG_PLACE),
+    new OutdoorScene(TEMPAT_KOSONG_PLACE),
     MalangStoryScene,
     MalamStoryScene,
     CityScene,

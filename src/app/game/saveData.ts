@@ -58,9 +58,23 @@ function readAll(): SaveSlot[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw) as SaveSlot[];
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
+    const valid = parsed.filter(
       (s) => s && typeof s.id === "string" && typeof s.name === "string" && s.progress
     );
+    // Simpanan kedua lama dibuat otomatis di akhir animasi bangun,
+    // sebelum pemain menekan Simpan di kertas. Hapus simpanan lama itu
+    // sekali jalan. Simpanan yang benar dibuat dari kertas kedua memakai
+    // spawnX 280 (PAPER2_X di OutdoorScene), jadi tidak ikut terhapus.
+    const cleaned = valid.filter(
+      (s) =>
+        !(
+          s.name === SECOND_SAVE_NAME &&
+          s.scene === "TempatKosong" &&
+          s.spawnX !== 280
+        )
+    );
+    if (cleaned.length !== valid.length) writeAll(cleaned);
+    return cleaned;
   } catch {
     return [];
   }
@@ -74,9 +88,17 @@ function writeAll(slots: SaveSlot[]): void {
   }
 }
 
-// Semua simpanan, paling baru disimpan di atas.
+// Semua simpanan, paling baru disimpan di atas. Simpanan pertama
+// ("malam meteor", slot pertama yang pernah dibuat) selalu tetap tampil
+// di posisi paling atas, walau simpanan ke-2, ke-3, dan seterusnya ada.
+// Ini janji tampilannya: simpanan pertama tidak hilang dan tidak tenggelam.
 export function listSaves(): SaveSlot[] {
-  return readAll().sort((a, b) => b.updatedAt - a.updatedAt);
+  const slots = readAll();
+  const first = slots.find((s) => s.name === FIRST_SAVE_NAME);
+  const rest = slots
+    .filter((s) => s !== first)
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+  return first ? [first, ...rest] : rest;
 }
 
 export function getSave(id: string): SaveSlot | null {
@@ -139,4 +161,30 @@ export function overwriteSave(
 
 export function deleteSave(id: string): void {
   writeAll(readAll().filter((s) => s.id !== id));
+}
+
+// Judul simpanan kedua (di titik bangun frame 8). Tetap nama ini saja;
+// kalau sudah ada, slot itulah yang ditimpa — tidak dibuat simpanan baru.
+export const SECOND_SAVE_NAME = "di mana ini?";
+
+// Cari simpanan dengan nama persis ini (kalau ada).
+export function getSaveByName(name: string): SaveSlot | null {
+  return readAll().find((s) => s.name === name) ?? null;
+}
+
+// Buat simpanan dengan nama tetap, atau timpa simpanan bernama itu bila
+// sudah ada. Dipakai simpanan kedua "di mana ini?" supaya tidak menumpuk
+// tiap kali titik frame 8 dilewati lagi. Simpanan lain tidak disentuh.
+export function upsertNamedSave(
+  name: string,
+  scene: string,
+  spawnX: number | undefined,
+  progress: ProgressSnapshot
+): SaveSlot {
+  const existing = getSaveByName(name);
+  if (existing) {
+    const updated = overwriteSave(existing.id, scene, spawnX, progress);
+    if (updated) return updated;
+  }
+  return createSave(name, scene, spawnX, progress);
 }

@@ -13,6 +13,7 @@
 import Phaser from "phaser";
 import { t } from "../lang";
 import { type Typewriter, typeText } from "./typewriter";
+import { createSkipUi, type SkipUi } from "./dialogSkip";
 
 const GAME_W = 480;
 const GAME_H = 270;
@@ -128,6 +129,8 @@ export default class MalangStoryScene extends Phaser.Scene {
   private lineIndex = 0;
   private dialog?: Phaser.GameObjects.Container;
   private typer?: Typewriter;
+  // Tombol "skip" + peringatan "skip?" di kotak dialog.
+  private skipUi?: SkipUi;
   private leaving = false;
   private lineShownAt = 0;
   private keyF!: Phaser.Input.Keyboard.Key;
@@ -153,6 +156,7 @@ export default class MalangStoryScene extends Phaser.Scene {
     this.lineIndex = 0;
     this.dialog = undefined;
     this.typer = undefined;
+    this.skipUi = undefined;
     this.leaving = false;
     this.lineShownAt = 0;
 
@@ -188,6 +192,11 @@ export default class MalangStoryScene extends Phaser.Scene {
 
   update(): void {
     if (this.leaving) return;
+    // Peringatan "skip?" terbuka: tombol W/S/F dipakai di sana dulu.
+    if (this.skipUi?.isOpen()) {
+      this.skipUi.handleKeys();
+      return;
+    }
     if (
       Phaser.Input.Keyboard.JustDown(this.keyF) ||
       Phaser.Input.Keyboard.JustDown(this.keySpace)
@@ -220,6 +229,8 @@ export default class MalangStoryScene extends Phaser.Scene {
     this.typer?.stop();
     this.typer = undefined;
     this.dialog?.destroy();
+    this.skipUi?.destroy();
+    this.skipUi = undefined;
 
     const line = STORY[index];
     const narrator = line.speaker === "narrator";
@@ -315,6 +326,16 @@ export default class MalangStoryScene extends Phaser.Scene {
         });
       },
     });
+
+    // Tombol "skip" kecil di bawah kiri kotak dialog (semua dialog).
+    this.skipUi = createSkipUi(this, {
+      x: BOX_X + 6,
+      y: BOX_Y + BOX_H - 4,
+      depth: 10,
+      fontSize: 8,
+      onSkip: () => this.goToField(),
+    });
+    items.push(...this.skipUi.button);
 
     this.dialog = this.add.container(0, 0, items).setDepth(10);
   }

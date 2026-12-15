@@ -22,6 +22,7 @@ import {
   applyProgress,
   freshProgress,
   resetPaperUsed,
+  resetPaper2Used,
 } from "./game/progress";
 
 const SOCIALS = [
@@ -206,6 +207,7 @@ export default function Home() {
                       setGameMode("guest");
                       applyProgress(freshProgress());
                       resetPaperUsed();
+                      resetPaper2Used();
                       setPendingStart(null);
                       setStartSceneKey(undefined);
                       setModeMenu(null);
@@ -251,6 +253,7 @@ export default function Home() {
                       setGameMode("player");
                       applyProgress(freshProgress());
                       resetPaperUsed();
+                      resetPaper2Used();
                       setPendingStart(null);
                       setStartSceneKey(undefined);
                       setModeMenu(null);
@@ -288,6 +291,7 @@ export default function Home() {
                             setGameMode("player");
                             applyProgress(save.progress);
                             resetPaperUsed();
+                            resetPaper2Used();
                             setPendingStart({
                               scene: save.scene,
                               spawnX: save.spawnX,

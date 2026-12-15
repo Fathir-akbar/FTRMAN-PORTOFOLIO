@@ -11,10 +11,13 @@ import { tt, useLang, setLang, type Lang } from "../lang";
 import { touchInput, resetTouchInput } from "../game/touchInput";
 import {
   createSave,
+  getSaveByName,
   isPlayerMode,
   listSaves,
   nextSaveName,
   overwriteSave,
+  SECOND_SAVE_NAME,
+  upsertNamedSave,
   type SaveSlot,
 } from "../game/saveData";
 import { snapshotProgress } from "../game/progress";
@@ -52,7 +55,7 @@ const SCENE_KEYS = [
   "Malang",
   "MalangStory",
   "MalamStory",
-  "Kota",
+  "TempatKosong",  "Kota",
   "Sekolah",
   "Lorong",
 ] as const;
@@ -146,7 +149,7 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
   const [tvOpen, setTvOpen] = useState(false);
   const [computerOpen, setComputerOpen] = useState(false);
   // Popup kertas save: scene mengirim scene+spawnX saat kertas diambil.
-  const [savePaper, setSavePaper] = useState<{ scene: string; spawnX?: number } | null>(null);
+  const [savePaper, setSavePaper] = useState<{ scene: string; spawnX?: number; paper?: number } | null>(null);
   // Nama simpanan tidak diketik pemain: game yang memberi nama otomatis
   // ("malam meteor", lalu "malam meteor 2", dst.).
   const [saveName, setSaveName] = useState(nextSaveName());
@@ -395,17 +398,34 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
   ]);
 
   // Simpan keadaan sekarang: baru (nama dari kertas) atau timpa slot lama.
+  // Kalau titik ini sudah tersimpan, timpa simpanan titik itu sendiri —
+  // jangan buat "malam meteor 2", "malam meteor 3", dst. supaya kertas
+  // tidak menumpuk simpanan yang sama.
+  const slotAtPaperPoint = () =>
+    saveSlots.find(
+      (slot) =>
+        savePaper &&
+        slot.scene === savePaper.scene &&
+        slot.spawnX === savePaper.spawnX
+    );
   const saveToSlot = (existingId?: string) => {
     if (!savePaper || !isPlayerMode()) return;
     const progress = snapshotProgress();
     if (existingId) {
       overwriteSave(existingId, savePaper.scene, savePaper.spawnX, progress);
+    } else if (savePaper.paper === 2) {
+      upsertNamedSave(SECOND_SAVE_NAME, savePaper.scene, savePaper.spawnX, progress);
     } else {
-      createSave(saveName, savePaper.scene, savePaper.spawnX, progress);
+      const samePoint = slotAtPaperPoint();
+      if (samePoint) {
+        overwriteSave(samePoint.id, savePaper.scene, savePaper.spawnX, progress);
+      } else {
+        createSave(saveName, savePaper.scene, savePaper.spawnX, progress);
+      }
     }
     setSaveSlots(listSaves());
-    setSavedNote(tt(lang, "Tersimpan.", "Saved."));
-    gameRef.current?.events.emit("ftrman:paper-saved");
+    setSavedNote(tt(lang, "game sudah di save.", "game already saved."));
+    gameRef.current?.events.emit(savePaper.paper === 2 ? "ftrman:paper2-saved" : "ftrman:paper-saved");
     window.setTimeout(() => {
       setSavePaper(null);
       setSavedNote("");
@@ -513,12 +533,15 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
       game.events.on("ftrman:open-about", () => openPopup("about"));
       game.events.on("ftrman:open-tv", () => openPopup("tv"));
       game.events.on("ftrman:open-computer", () => openPopup("computer"));
+            game.events.on("ftrman:saves-changed", () => {
+        setSaveSlots(listSaves());
+      });
       game.events.on(
         "ftrman:open-save-paper",
-        (data: { scene: string; spawnX?: number }) => {
+        (data: { scene: string; spawnX?: number; paper?: number }) => {
           if (!isPlayerMode()) return;
           setSavePaper(data);
-          setSaveName(nextSaveName());
+          setSaveName(data.paper === 2 ? SECOND_SAVE_NAME : nextSaveName());
           setSaveSlots(listSaves());
           setSavedNote("");
           popupOpenedAtRef.current = performance.now();
@@ -824,7 +847,13 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
               {tt(lang, "SAVE GAME", "SAVE GAME")}
             </p>
             <p className="game-save-paper-note">
-              {tt(lang, "Simpan sekarang. Lain kali kamu bisa lanjut dari sini, tidak dari awal lagi.", "Save now. Next time you can continue from here, not from the start again.")}
+              {savePaper.paper === 2
+                ? getSaveByName(SECOND_SAVE_NAME)
+                  ? tt(lang, "game sudah di save.", "game already saved.")
+                  : tt(lang, "Simpan sekarang. Lain kali kamu bisa lanjut dari sini, tidak dari awal lagi.", "Save now. Next time you can continue from here, not from the start again.")
+                : slotAtPaperPoint()
+                  ? tt(lang, "game sudah di save.", "game already saved.")
+                  : tt(lang, "Simpan sekarang. Lain kali kamu bisa lanjut dari sini, tidak dari awal lagi.", "Save now. Next time you can continue from here, not from the start again.")}
             </p>
             <div className="game-save-paper-form">
               <p className="game-save-paper-label">
