@@ -231,7 +231,7 @@ export default function Home() {
                     <span className="game-mode-btn-name">
                       {tt(lang, "Play as Player", "Play as Player")}
                       <span className="game-mode-btn-badge">
-                        {tt(lang, "SEGERA", "COMING SOON")}
+                        COMING SOON
                       </span>
                     </span>
                     <span className="game-mode-btn-note">
