@@ -819,10 +819,9 @@ export default class FtrmanRoomScene extends Phaser.Scene {
     };
 
     // Hint berlabel teks (bingkai foto & komputer): teks polos tanpa kotak
-    // hitam + badge "F". Tanpa ikon kaca pembesar, supaya jelas objek apa
-    // yang diinteract. Label ditaruh di atas kepala karakter (karakter
-    // paling tinggi sampai y≈46), jadi tulisan tidak pernah menutupi
-    // karakter. Bukan di bawah layar / di lantai.
+    // hitam + badge "F". Posisi seperti hint biasa (di atas objek).
+    // Depth di belakang karakter (player depth 6), jadi saat karakter
+    // lewat, karakter yang di depan dan teks tidak menutupi karakter.
     const makeLabelHint = (
       x: number,
       y: number,
@@ -856,7 +855,7 @@ export default class FtrmanRoomScene extends Phaser.Scene {
       badge.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
       const hint = this.add
         .container(x, y, [label, badge])
-        .setDepth(9)
+        .setDepth(5)
         .setVisible(false);
       // Bahasa diganti selagi di kamar: label ikut berubah.
       const unsub = subscribeLang(() => {
@@ -894,17 +893,17 @@ export default class FtrmanRoomScene extends Phaser.Scene {
       {
         x: FRAME_X,
         radius: 32,
-        hintY: 20,
-        hint: makeLabelHint(FRAME_X, 20, "tentang aku", "about me"),
+        hintY: 25,
+        hint: makeLabelHint(FRAME_X, 25, "tentang aku", "about me"),
         event: "ftrman:open-about",
       },
       {
         x: DESK_X,
         radius: 56,
-        hintY: 32,
+        hintY: 66,
         hint: makeLabelHint(
           DESK_X,
-          32,
+          66,
           "project dan skill saya",
           "my projects and skills"
         ),
