@@ -818,6 +818,54 @@ export default class FtrmanRoomScene extends Phaser.Scene {
         .setVisible(false);
     };
 
+    // Hint berlabel teks (bingkai foto & komputer): pill hitam + teks +
+    // badge "F". Tanpa ikon kaca pembesar, supaya jelas objek apa yang
+    // diinteract.
+    const makeLabelHint = (
+      x: number,
+      y: number,
+      idText: string,
+      enText: string
+    ) => {
+      const label = this.add
+        .text(0, 0, t(idText, enText), {
+          fontFamily: "Arial, Helvetica, sans-serif",
+          fontSize: "8px",
+          fontStyle: "bold",
+          color: "#ffffff",
+          backgroundColor: "rgba(0,0,0,0.72)",
+          padding: { x: 4, y: 2 },
+        })
+        .setOrigin(0.5, 0.5)
+        .setResolution(4);
+      // Tulisan tetap halus walau game memakai mode pixelArt.
+      label.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+      const badge = this.add
+        .text(label.width / 2 + 4, 0, "F", {
+          fontFamily: "monospace",
+          fontSize: "8px",
+          fontStyle: "bold",
+          color: "#ffa52d",
+          backgroundColor: "rgba(0,0,0,0.72)",
+          padding: { x: 3, y: 2 },
+        })
+        .setOrigin(0, 0.5)
+        .setResolution(4);
+      badge.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+      const hint = this.add
+        .container(x, y, [label, badge])
+        .setDepth(9)
+        .setVisible(false);
+      // Bahasa diganti selagi di kamar: label ikut berubah.
+      const unsub = subscribeLang(() => {
+        if (!label.active) return;
+        label.setText(t(idText, enText));
+        badge.x = label.width / 2 + 4;
+      });
+      this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => unsub());
+      return hint;
+    };
+
     // Hint khusus ngobrol dengan Jepri: ikon gelembung pesan + huruf "F"
     // (sama seperti petunjuk Fathir di luar rumah).
     const makeChatHint = (x: number, y: number) => {
@@ -845,14 +893,19 @@ export default class FtrmanRoomScene extends Phaser.Scene {
         x: FRAME_X,
         radius: 32,
         hintY: 25,
-        hint: makeHint(FRAME_X, 25),
+        hint: makeLabelHint(FRAME_X, 25, "tentang aku", "about me"),
         event: "ftrman:open-about",
       },
       {
         x: DESK_X,
         radius: 56,
         hintY: 66,
-        hint: makeHint(DESK_X, 66),
+        hint: makeLabelHint(
+          DESK_X,
+          66,
+          "project dan skill saya",
+          "my projects and skills"
+        ),
         event: "ftrman:open-computer",
       },
       {

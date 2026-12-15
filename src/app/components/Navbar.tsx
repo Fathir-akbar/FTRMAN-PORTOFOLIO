@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Image from "next/image";
-import { tt, useLang } from "../lang";
+import { setLang, tt, useLang } from "../lang";
 
 type NavbarProps = { darkMode: boolean; onToggleTheme: () => void };
 
@@ -63,6 +63,21 @@ export default function Navbar({ darkMode, onToggleTheme }: NavbarProps) {
             </a>
           ))}
         </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setLang(lang === "id" ? "en" : "id")}
+            aria-label={tt(lang, "Ganti bahasa", "Switch language")}
+            className={`flex h-9 items-center rounded-full border px-3 font-mono text-[11px] font-bold tracking-wider transition-all duration-500 ${
+              !scrolled
+                ? "border-white/30 bg-white/15 text-white/90"
+                : capsuleDark
+                  ? "border-white/20 bg-white/10 text-white/85"
+                  : "border-black/15 bg-black/5 text-black/75"
+            }`}
+          >
+            {lang === "id" ? "ID" : "ING"}
+          </button>
         <button
           type="button"
           onClick={onToggleTheme}
@@ -83,6 +98,7 @@ export default function Navbar({ darkMode, onToggleTheme }: NavbarProps) {
             {darkMode ? "☾" : "☀"}
           </span>
         </button>
+        </div>
       </div>
     </nav>
   );
