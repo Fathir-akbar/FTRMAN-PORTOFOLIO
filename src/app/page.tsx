@@ -143,14 +143,21 @@ export default function Home() {
       >
         <div className="fixed inset-0 z-0 bg-[url('/images/meteor-malam.png')] bg-cover bg-center bg-no-repeat" />
         <div className="absolute inset-0 z-10 bg-black/55" />
-        <h1 className="sr-only">FTRMAN</h1>
+        <h1 className="sr-only">FATHIR</h1>
         <WarpText
-          text="FTRMAN"
+          text="FATHIR"
           color="#ffffff"
           refraction={0}
           fontSize="clamp(4.5rem, 12vw, 8rem)"
           className="relative z-20"
         />
+        <p className="relative z-20 mt-3 font-mono text-[11px] tracking-wide text-white/60 sm:text-xs">
+          {tt(
+            lang,
+            "\"bukan gambar dari kimi no nawa\"",
+            "\"not an image from kimi no nawa\""
+          )}
+        </p>
       </section>
       <section
         id="about"
