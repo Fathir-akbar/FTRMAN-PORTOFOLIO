@@ -141,7 +141,7 @@ export default function Home() {
         id="hero"
         className="isolate relative flex min-h-screen flex-col items-center justify-center overflow-hidden px-6 text-center"
       >
-        <div className="fixed inset-0 z-0 bg-[url('/images/hero-bg.jpg')] bg-cover bg-center bg-no-repeat" />
+        <div className="fixed inset-0 z-0 bg-[url('/images/meteor-malam.png')] bg-cover bg-center bg-no-repeat" />
         <div className="absolute inset-0 z-10 bg-black/55" />
         <h1 className="sr-only">FTRMAN</h1>
         <WarpText

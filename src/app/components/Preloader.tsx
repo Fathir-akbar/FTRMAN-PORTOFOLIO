@@ -25,7 +25,7 @@ const VIDEO_PRELOADS = [
 // background selama loading, jadi begitu masuk kebanyakan udah ke-cache.
 const PRELOAD_ASSETS = [
   "/images/ftrmanvol1.png", // gambar gate masuk
-  "/images/hero-bg.jpg",
+  "/images/meteor-malam.png",
   "/images/about-me-FTRMAN.png",
   "/images/FTR.png",
   "/images/FTR-WHITEMODE.png",
