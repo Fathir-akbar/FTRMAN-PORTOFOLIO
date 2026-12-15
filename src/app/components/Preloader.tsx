@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { t } from "../lang";
 
 // Alur opening:
 // 1. Fase "loading": loading screen lama — video kecil di pojok kanan bawah,
@@ -26,15 +27,31 @@ const VIDEO_PRELOADS = [
 const PRELOAD_ASSETS = [
   "/images/ftrmanvol1.png", // gambar gate masuk
   "/images/meteor-malam.png",
-  "/images/about-me-FTRMAN.png",
   "/images/FTR.png",
   "/images/FTR-WHITEMODE.png",
   "/images/FTRMAN-LOGO.png",
   "/images/instagram.jpeg",
   "/images/Github.jpeg",
   "/images/email.jpeg",
-  "/images/logo-kodein-flat.png",
   "/images/skills/canva.svg",
+];
+
+// Awal game saja: aset scene pertama (kamar FtrmanRoom), bukan seluruh game.
+// Ditunggu selama loading supaya pas game dibuka langsung tampil.
+const GAME_START_ASSETS = [
+  "/images/about-me-FTRMAN.png",
+  "/images/win11-monitor.png",
+  "/images/mujaer.png",
+  "/images/catfoto.png",
+  "/images/samurai.png",
+  "/images/omen.png",
+  "/images/boleh.png",
+  "/images/FTRMAN-action.png",
+  "/images/meme-prabowo.png",
+  "/images/hero-walk-right.png",
+  "/images/hero-walk-left.png",
+  "/images/hero-run-right.png",
+  "/images/hero-run-left.png",
 ];
 
 // Catatan: gambar2 project (space/tiktak/bakery/kucing/orins) gak di-preload
@@ -87,6 +104,19 @@ export default function Preloader() {
     let cancelled = false;
     let done = 0;
     let finished = false;
+    let imageDone = 0;
+    const gameStartAssets = [
+      ...GAME_START_ASSETS,
+      // Berita TV sesuai bahasa aktif.
+      t("/images/berita-meteor.png", "/images/berita-meteor-inggris.png"),
+    ];
+    const totalTasks = VIDEO_PRELOADS.length + gameStartAssets.length;
+    const tickImage = () => {
+      if (cancelled || finished) return;
+      imageDone += 1;
+      setVideosDone(done + imageDone);
+      if (done + imageDone >= totalTasks) finishVideos();
+    };
 
     const finishVideos = () => {
       if (finished || cancelled) return;
@@ -97,8 +127,8 @@ export default function Preloader() {
     const tickVideo = () => {
       if (cancelled || finished) return;
       done += 1;
-      setVideosDone(done);
-      if (done >= VIDEO_PRELOADS.length) finishVideos();
+      setVideosDone(done + imageDone);
+      if (done + imageDone >= totalTasks) finishVideos();
     };
 
     // Buffer video paling awal (urutan = urutan pemutaran). <video> detached
@@ -128,6 +158,28 @@ export default function Preloader() {
       };
     });
 
+    // Aset awal game: diunduh paralel dan ditunggu (dengan batas waktu).
+    const imageCleanups = gameStartAssets.map((src) => {
+      const img = new Image();
+      let timer: number | null = null;
+      const onDone = () => {
+        if (timer !== null) window.clearTimeout(timer);
+        timer = null;
+        img.onload = null;
+        img.onerror = null;
+        tickImage();
+      };
+      timer = window.setTimeout(onDone, ASSET_TIMEOUT_MS);
+      img.onload = onDone;
+      img.onerror = onDone;
+      img.src = src;
+      return () => {
+        if (timer !== null) window.clearTimeout(timer);
+        img.onload = null;
+        img.onerror = null;
+      };
+    });
+
     // Gambar + font: background doang, gak nahan transisi loading -> intro
     PRELOAD_ASSETS.forEach((src) => {
       const img = new Image();
@@ -140,6 +192,7 @@ export default function Preloader() {
     return () => {
       cancelled = true;
       cleanups.forEach((cleanup) => cleanup());
+      imageCleanups.forEach((cleanup) => cleanup());
     };
   }, []);
 
@@ -206,7 +259,7 @@ export default function Preloader() {
   // Loading strip = progres buffering 2 video opening (yang ditunggu)
   const percent = videosReady
     ? 100
-    : Math.min(100, Math.round((videosDone / VIDEO_PRELOADS.length) * 100));
+    : Math.min(100, Math.round((videosDone / (VIDEO_PRELOADS.length + GAME_START_ASSETS.length + 1)) * 100));
 
   return (
     <div
