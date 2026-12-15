@@ -66,9 +66,11 @@ export default function Navbar({ darkMode, onToggleTheme }: NavbarProps) {
         <div className="flex items-center gap-2">
           <button
             type="button"
+            role="switch"
+            aria-checked={lang === "en"}
             onClick={() => setLang(lang === "id" ? "en" : "id")}
             aria-label={tt(lang, "Ganti bahasa", "Switch language")}
-            className={`flex h-9 items-center rounded-full border px-3 font-mono text-[11px] font-bold tracking-wider transition-all duration-500 ${
+            className={`relative flex h-9 w-16 items-center rounded-full border p-1 transition-all duration-500 ${
               !scrolled
                 ? "border-white/30 bg-white/15 text-white/90"
                 : capsuleDark
@@ -76,7 +78,20 @@ export default function Navbar({ darkMode, onToggleTheme }: NavbarProps) {
                   : "border-black/15 bg-black/5 text-black/75"
             }`}
           >
-            {lang === "id" ? "ID" : "ING"}
+            <span
+              className={`absolute font-mono text-[10px] font-bold tracking-wider opacity-60 ${
+                lang === "id" ? "right-2.5" : "left-2.5"
+              }`}
+            >
+              {lang === "id" ? "ING" : "ID"}
+            </span>
+            <span
+              className={`z-10 flex h-7 w-7 items-center justify-center rounded-full font-mono text-[10px] font-bold tracking-wider shadow transition-transform duration-500 ${
+                lang === "en" ? "translate-x-7" : "translate-x-0"
+              } ${darkMode ? "bg-black text-white" : "bg-white text-black"}`}
+            >
+              {lang === "id" ? "ID" : "ING"}
+            </span>
           </button>
         <button
           type="button"

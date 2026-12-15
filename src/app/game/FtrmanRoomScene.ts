@@ -818,9 +818,10 @@ export default class FtrmanRoomScene extends Phaser.Scene {
         .setVisible(false);
     };
 
-    // Hint berlabel teks (bingkai foto & komputer): pill hitam + teks +
-    // badge "F". Tanpa ikon kaca pembesar, supaya jelas objek apa yang
-    // diinteract.
+    // Hint berlabel teks (bingkai foto & komputer): teks polos tanpa kotak
+    // hitam + badge "F". Tanpa ikon kaca pembesar, supaya jelas objek apa
+    // yang diinteract. Posisi label rendah (di bawah bingkai / di lantai
+    // depan meja) dan digeser ke samping, supaya tidak menutupi karakter.
     const makeLabelHint = (
       x: number,
       y: number,
@@ -833,8 +834,8 @@ export default class FtrmanRoomScene extends Phaser.Scene {
           fontSize: "8px",
           fontStyle: "bold",
           color: "#ffffff",
-          backgroundColor: "rgba(0,0,0,0.72)",
-          padding: { x: 4, y: 2 },
+          stroke: "#000000",
+          strokeThickness: 3,
         })
         .setOrigin(0.5, 0.5)
         .setResolution(4);
@@ -846,8 +847,8 @@ export default class FtrmanRoomScene extends Phaser.Scene {
           fontSize: "8px",
           fontStyle: "bold",
           color: "#ffa52d",
-          backgroundColor: "rgba(0,0,0,0.72)",
-          padding: { x: 3, y: 2 },
+          stroke: "#000000",
+          strokeThickness: 2,
         })
         .setOrigin(0, 0.5)
         .setResolution(4);
@@ -892,17 +893,17 @@ export default class FtrmanRoomScene extends Phaser.Scene {
       {
         x: FRAME_X,
         radius: 32,
-        hintY: 25,
-        hint: makeLabelHint(FRAME_X, 25, "tentang aku", "about me"),
+        hintY: 86,
+        hint: makeLabelHint(FRAME_X + 42, 86, "tentang aku", "about me"),
         event: "ftrman:open-about",
       },
       {
         x: DESK_X,
         radius: 56,
-        hintY: 66,
+        hintY: FLOOR_Y + 16,
         hint: makeLabelHint(
           DESK_X,
-          66,
+          FLOOR_Y + 16,
           "project dan skill saya",
           "my projects and skills"
         ),
