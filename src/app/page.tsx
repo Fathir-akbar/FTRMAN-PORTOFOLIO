@@ -151,7 +151,7 @@ export default function Home() {
           fontSize="clamp(4.5rem, 12vw, 8rem)"
           className="relative z-20"
         />
-        <p className="relative z-20 mt-3 font-mono text-[11px] tracking-wide text-white/60 sm:text-xs">
+        <p className="relative z-20 -mt-12 font-mono text-[11px] tracking-wide text-white/60 sm:-mt-14 sm:text-xs">
           {tt(
             lang,
             "\"bukan gambar dari kimi no nawa\"",
