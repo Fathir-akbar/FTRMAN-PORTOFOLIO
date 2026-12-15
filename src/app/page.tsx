@@ -41,11 +41,6 @@ const SOCIALS = [
     label: "Email",
     href: "mailto:fathir.akbar123321@gmail.com",
   },
-  {
-    image: "/images/logo-kodein-flat.png",
-    label: "Kodein",
-    href: "https://kodein.sch.id/",
-  },
 ];
 
 const subscribeToSystemTheme = (onChange: () => void) => {
@@ -74,6 +69,16 @@ export default function Home() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [startSceneKey, setStartSceneKey] = useState<string | undefined>(undefined);
   const darkMode = manualDark ?? systemDark;
+  const openGameMenu = () => {
+    setSaves(listSaves());
+    setConfirmDeleteId(null);
+    setModeMenu("choose");
+  };
+  const playLabel = tt(
+    lang,
+    "Mau melihat portofolio saya lebih lengkap? Pencet tombol PLAY ini",
+    "Want to see my full portfolio? Press this PLAY button"
+  );
 
   return (
     <main
@@ -99,10 +104,38 @@ export default function Home() {
               alt={social.label}
               width={40}
               height={40}
-              className={`h-full w-full ${social.label === "Kodein" ? "object-contain p-1" : "object-cover"}`}
+              className="h-full w-full object-cover"
             />
           </a>
         ))}
+        {/* Tombol PLAY bulat di posisi paling bawah (bekas Kodein) */}
+        <div className="relative flex items-center">
+          <button
+            type="button"
+            onClick={openGameMenu}
+            aria-label="PLAY"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#ffbe63]/80 bg-gradient-to-b from-[#34352f] to-[#1a1c18] text-sm text-[#f4f5ef] shadow-[0_10px_24px_-12px_rgba(0,0,0,0.9)] transition-transform hover:scale-110"
+          >
+            ▶
+          </button>
+          <span className="pointer-events-none absolute left-full top-1/2 ml-3 w-max max-w-[190px] -translate-y-1/2 font-mono text-[11px] leading-snug text-white/90 mix-blend-difference">
+            {playLabel}
+          </span>
+        </div>
+      </div>
+      {/* Versi HP: tombol PLAY bulat di kiri bawah */}
+      <div className="fixed bottom-5 left-4 z-40 flex items-center sm:hidden">
+        <button
+          type="button"
+          onClick={openGameMenu}
+          aria-label="PLAY"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#ffbe63]/80 bg-gradient-to-b from-[#34352f] to-[#1a1c18] font-mono text-[10px] font-bold tracking-wider text-[#f4f5ef] shadow-[0_10px_24px_-12px_rgba(0,0,0,0.9)]"
+        >
+          ▶
+        </button>
+        <span className="pointer-events-none ml-2 w-max max-w-[150px] font-mono text-[10px] leading-snug text-white/90 mix-blend-difference">
+          {playLabel}
+        </span>
       </div>
       <section
         id="hero"
@@ -118,25 +151,6 @@ export default function Home() {
           fontSize="clamp(4.5rem, 12vw, 8rem)"
           className="relative z-20"
         />
-        {/* Ajakan lihat portofolio + tombol masuk mini game (pixel style) */}
-        <p className="relative z-20 mt-8 max-w-md text-balance font-mono text-sm leading-relaxed text-white/75 sm:text-base">
-          {tt(
-            lang,
-            "Mau lihat portofolio saya? Pencet tombol PLAY di bawah.",
-            "Want to see my portfolio? Press the PLAY button below."
-          )}
-        </p>
-        <button
-          type="button"
-          onClick={() => {
-            setSaves(listSaves());
-            setConfirmDeleteId(null);
-            setModeMenu("choose");
-          }}
-          className="pixel-btn game-start-btn relative z-20 mt-5"
-        >
-          ▶ PLAY
-        </button>
       </section>
       <section
         id="about"
