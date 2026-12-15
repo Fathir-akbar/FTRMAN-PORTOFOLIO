@@ -2003,6 +2003,67 @@ body {
   }
 }
 
+/* Menu pause versi HP landscape: dibuat ringkas supaya semua tombol
+   (termasuk Keluar) muat di layar pendek dan bisa ditekan. Panel bisa
+   digulir kalau isinya tetap lebih tinggi dari layar. */
+@media (pointer: coarse) and (orientation: landscape) {
+  .game-pause-overlay {
+    grid-template-columns: minmax(0, min(300px, 46vw)) minmax(0, 1fr);
+  }
+
+  .game-pause-panel {
+    justify-content: flex-start;
+    gap: 0;
+    padding: calc(0.7rem + env(safe-area-inset-top, 0px)) 0.85rem
+      calc(0.7rem + env(safe-area-inset-bottom, 0px))
+      calc(0.85rem + env(safe-area-inset-left, 0px));
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .game-pause-eyebrow {
+    margin: 0 0 0.3rem;
+    font-size: 0.5rem;
+    letter-spacing: 0.14em;
+  }
+
+  .game-pause-title {
+    font-size: 1.6rem;
+    text-shadow: 2px 2px 0 rgba(138, 90, 53, 0.45);
+  }
+
+  .game-pause-copy {
+    margin: 0.3rem 0 0.6rem;
+    font-size: 0.68rem;
+  }
+
+  .game-pause-actions {
+    gap: 0.4rem;
+    width: 100%;
+  }
+
+  .game-pause-button {
+    min-height: 38px;
+    padding: 0.45rem 0.65rem;
+    font-size: 0.7rem;
+    letter-spacing: 0.1em;
+  }
+
+  .game-pause-settings {
+    gap: 0.3rem;
+    padding: 0.4rem;
+  }
+
+  .game-pause-settings-label {
+    margin: 0 0 0.15rem;
+    font-size: 0.55rem;
+  }
+
+  .game-pause-hint {
+    display: none;
+  }
+}
+
 /* ===== Peringatan mode potret (HP harus landscape) =====
    Layar hitam penuh muncul HANYA saat: perangkat sentuh (pointer kasar)
    DAN mode potret DAN lebar <= 1024px. Desktop tidak pernah kena karena

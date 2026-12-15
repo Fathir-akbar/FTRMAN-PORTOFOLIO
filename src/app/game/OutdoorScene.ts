@@ -1765,6 +1765,14 @@ export default class OutdoorScene extends Phaser.Scene {
     this.input.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
       if (pointer.button !== 0) return;
       this.attackQueued = true;
+      // Klik kiri di layar judul chapter = lanjut (sama seperti F/Esc/Spasi).
+      if (
+        this.chapterOpen &&
+        !this.chapterClosing &&
+        this.time.now - this.chapterOpenedAt >= 450
+      ) {
+        this.closeChapter();
+      }
     });
 
     // --- Tulisan di tepi kiri & kanan ---
