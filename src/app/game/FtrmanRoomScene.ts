@@ -940,8 +940,14 @@ export default class FtrmanRoomScene extends Phaser.Scene {
         x: DOOR_X,
         radius: 34,
         hintY: 62,
-        // Saat dekat pintu muncul tulisan (story).
-        hint: makeLabelHint(DOOR_X, 62, "(story)", "(story)"),
+        // Saat dekat pintu muncul tulisan: sebelum cerita dimulai "(story)",
+        // setelah masuk cerita "keluar" (keluar ke luar rumah).
+        hint: makeLabelHint(
+          DOOR_X,
+          62,
+          hasStoryStarted() ? "keluar" : "(story)",
+          hasStoryStarted() ? "exit" : "(story)"
+        ),
         action: () => {
           // Game baru: minta konfirmasi dulu, lalu disclaimer + intro.
           // Simpanan yang sudah ada langsung masuk cerita seperti biasa.

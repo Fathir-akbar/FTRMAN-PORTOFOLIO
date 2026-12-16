@@ -155,7 +155,9 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
   // pintu kamar, bukan saat overlay dibuka.
   const [showDisclaimer, setShowDisclaimer] = useState(false);
   const [showControlsIntro, setShowControlsIntro] = useState(true);
-  // Peringatan "apakah anda yakin ingin bermain cerita?" (pintu kamar).
+  // Pertanyaan konfirmasi sebelum masuk mode cerita (pintu kamar).
+  const [storyQuestionOpen, setStoryQuestionOpen] = useState(false);
+  // Daftar simpanan untuk mode cerita (pintu kamar).
   const [storyConfirmOpen, setStoryConfirmOpen] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   // Animasi intro ftr-mempersembahkan.png (fade in/out full screen).
@@ -246,6 +248,7 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
     tvOpen ||
     pauseOpen ||
     !!savePaper ||
+    storyQuestionOpen ||
     storyConfirmOpen ||
     storyIntro;
   // Scene aktif terakhir yang dilaporkan scene Phaser. Pause/resume harus
@@ -361,7 +364,7 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
   // Input pertama hanya menutup instruksi; kontrol game mulai pada input berikutnya.
   // Selagi disclaimer masih terbuka, tombol apa pun tidak boleh melewati intro.
   useEffect(() => {
-    if (!showControlsIntro || showDisclaimer || storyConfirmOpen || storyIntro) return;
+    if (!showControlsIntro || showDisclaimer || storyQuestionOpen || storyConfirmOpen || storyIntro) return;
 
     const dismissIntro = (event: KeyboardEvent) => {
       event.preventDefault();
@@ -371,14 +374,14 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
 
     window.addEventListener("keydown", dismissIntro, true);
     return () => window.removeEventListener("keydown", dismissIntro, true);
-  }, [showControlsIntro, showDisclaimer, storyConfirmOpen, storyIntro]);
+  }, [showControlsIntro, showDisclaimer, storyQuestionOpen, storyConfirmOpen, storyIntro]);
 
   // ESC menutup panel/jendela yang aktif terlebih dahulu, lalu pause game.
   // F juga buat mematikan komputer (scene lagi pause, jadi Phaser gak dengar).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Disclaimer/konfirmasi/intro masih terbuka: jangan buka pause atau popup.
-      if (showDisclaimer || storyConfirmOpen || storyIntro) return;
+      if (showDisclaimer || storyQuestionOpen || storyConfirmOpen || storyIntro) return;
       if (e.key === "Escape") {
         e.preventDefault();
         // Menu bis terbuka: Esc menutup menu bis lewat scene, lalu pause
@@ -653,7 +656,7 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
       game.events.on("ftrman:open-tv", () => openPopup("tv"));
       game.events.on("ftrman:open-computer", () => openPopup("computer"));
       game.events.on("ftrman:confirm-story", () => {
-        setStoryConfirmOpen(true);
+        setStoryQuestionOpen(true);
         popupOpenedAtRef.current = performance.now();
       });
             game.events.on("ftrman:saves-changed", () => {
@@ -820,6 +823,57 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
               </button>
             </div>
           </div>
+      )}
+
+      {storyQuestionOpen && (
+        <div
+          className="game-mode-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label={tt(lang, "Mode cerita", "Story mode")}
+          onClick={() => {
+            if (performance.now() - popupOpenedAtRef.current > 600)
+              setStoryQuestionOpen(false);
+          }}
+        >
+          <div className="game-mode-card" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className="game-mode-close"
+              onClick={() => setStoryQuestionOpen(false)}
+              aria-label={tt(lang, "Tutup", "Close")}
+            >
+              ✕
+            </button>
+            <h2 className="game-mode-title">
+              {tt(lang, "apakah anda yakin ingin ke mode cerita?", "are you sure you want to go to story mode?")}
+            </h2>
+            <div className="game-mode-actions">
+              <button
+                type="button"
+                className="game-mode-btn game-mode-btn-primary"
+                onClick={() => {
+                  setStoryQuestionOpen(false);
+                  setStoryConfirmOpen(true);
+                  popupOpenedAtRef.current = performance.now();
+                }}
+              >
+                <span className="game-mode-btn-name">
+                  {tt(lang, "Ya", "Yes")}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="game-mode-btn"
+                onClick={() => setStoryQuestionOpen(false)}
+              >
+                <span className="game-mode-btn-name">
+                  {tt(lang, "Tidak", "No")}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {storyConfirmOpen && (
