@@ -98,6 +98,24 @@ export const markZombieDefeated = () => {
   zombieDefeated = true;
 };
 
+// Zombie kedua (muncul setelah dialog zombie pertama) sudah dikalahkan?
+let zombie2Defeated = false;
+
+export const hasZombie2Defeated = () => zombie2Defeated;
+
+export const markZombie2Defeated = () => {
+  zombie2Defeated = true;
+};
+
+// Jumlah zombie tambahan (setelah zombie kedua) yang sudah dikalahkan.
+let extraZombiesDefeated = 0;
+
+export const getExtraZombiesDefeated = () => extraZombiesDefeated;
+
+export const markExtraZombieDefeated = () => {
+  extraZombiesDefeated += 1;
+};
+
 // ===== Snapshot untuk Save Game =====
 // Semua flag cerita di atas dibungkus jadi satu bentuk polos supaya bisa
 // disimpan ke localStorage (lihat saveData.ts), lalu dipasang lagi saat
@@ -113,6 +131,8 @@ export type ProgressSnapshot = {
   f4IntroDone: boolean;
   swordHeld: boolean;
   zombieDefeated: boolean;
+  zombie2Defeated: boolean;
+  extraZombiesDefeated: number;
 };
 
 export const freshProgress = (): ProgressSnapshot => ({
@@ -125,6 +145,8 @@ export const freshProgress = (): ProgressSnapshot => ({
   f4IntroDone: false,
   swordHeld: false,
   zombieDefeated: false,
+  zombie2Defeated: false,
+  extraZombiesDefeated: 0,
 });
 
 export const snapshotProgress = (): ProgressSnapshot => ({
@@ -137,6 +159,8 @@ export const snapshotProgress = (): ProgressSnapshot => ({
   f4IntroDone,
   swordHeld,
   zombieDefeated,
+  zombie2Defeated,
+  extraZombiesDefeated,
 });
 
 // Pasang simpanan ke flag yang sedang berjalan. Game baru selalu mulai
@@ -151,6 +175,8 @@ export const applyProgress = (snap: ProgressSnapshot) => {
   f4IntroDone = !!snap.f4IntroDone;
   swordHeld = !!snap.swordHeld;
   zombieDefeated = !!snap.zombieDefeated;
+  zombie2Defeated = !!snap.zombie2Defeated;
+  extraZombiesDefeated = Number(snap.extraZombiesDefeated) || 0;
 };
 
 // Kertas save sudah dipakai sekali di sesi ini? Dipakai scene luar supaya

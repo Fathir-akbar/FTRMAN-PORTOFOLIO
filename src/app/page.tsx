@@ -168,11 +168,11 @@ export default function Home() {
             {/* Foto full-bleed; sisi kanannya dipotong miring (bawah kiri -> kanan atas) */}
             <div className="relative aspect-[4/5] w-full md:aspect-auto md:min-h-[90vh] md:[clip-path:polygon(0_0,100%_0,80%_100%,0_100%)] md:[-webkit-mask-image:linear-gradient(102deg,black_60%,transparent_78%)] md:[mask-image:linear-gradient(102deg,black_60%,transparent_78%)]">
               <Image
-                src="/images/about-me-FTRMAN.png"
+                src="/images/ftrmanstyle.png"
                 alt="Fathir Akbar"
                 fill
                 sizes="(min-width: 768px) 50vw, 100vw"
-                className="object-contain object-left"
+                className="origin-left -translate-x-40 scale-150 object-contain object-left"
               />
             </div>
             <div className="flex flex-col justify-center px-6 py-16 text-center md:py-20 md:pl-10 md:text-left lg:pl-16">

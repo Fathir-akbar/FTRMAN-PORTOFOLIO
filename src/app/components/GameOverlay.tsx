@@ -785,7 +785,7 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
             </button>
             <div className="game-popup-photo">
               <Image
-                src="/images/about-me-FTRMAN.png"
+                src="/images/ftrmanstyle.png"
                 alt="Fathir Akbar"
                 width={96}
                 height={120}

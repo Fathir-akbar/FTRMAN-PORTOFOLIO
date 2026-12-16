@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { useRef } from "react";
+import { siWhatsapp } from "simple-icons";
 import Particles from "./Particles";
 import Reveal from "./Reveal";
 import { tt, useLang } from "../lang";
@@ -32,24 +33,42 @@ export default function Contact() {
       </div>
       <Reveal>
         <h2 className="mx-auto mb-4 max-w-2xl text-3xl font-bold text-white md:text-4xl">
-          {tt(lang, "Bangun sesuatu yang luar biasa bersama kami!", "Let's build something amazing together!")}
+          CONTACT ME!
         </h2>
         <p className="mx-auto mb-8 max-w-xl text-white/70">
           {tt(lang, "Kami percaya bahwa setiap proyek adalah peluang untuk tumbuh bersama. Mari bekerja sama dan wujudkan ide Anda menjadi kenyataan!", "We believe every project is a chance to grow together. Let's work together and turn your idea into reality!")}
         </p>
-        <a
-          href="mailto:fathir.akbar123321@gmail.com"
-          className="mb-10 inline-flex items-center gap-3 rounded-full bg-white px-6 py-3 font-semibold text-black transition-colors hover:bg-accent"
-        >
-          <Image
-            src="/images/email.jpeg"
-            alt=""
-            width={24}
-            height={24}
-            className="h-6 w-6 rounded-full object-cover"
-          />
-          {tt(lang, "Email Saya", "Email Me")} ↗
-        </a>
+        <div className="mb-10 flex flex-col items-center justify-center gap-4 sm:flex-row">
+          <a
+            href="mailto:fathir.akbar123321@gmail.com"
+            className="inline-flex items-center gap-3 rounded-full bg-white px-6 py-3 font-semibold text-black transition-colors hover:bg-accent"
+          >
+            <Image
+              src="/images/email.jpeg"
+              alt=""
+              width={24}
+              height={24}
+              className="h-6 w-6 rounded-full object-cover"
+            />
+            {tt(lang, "Email Saya", "Email Me")} ↗
+          </a>
+          <a
+            href="https://wa.me/6285719534353"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-3 rounded-full bg-white px-6 py-3 font-semibold text-black transition-colors hover:bg-accent"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+              className="h-6 w-6"
+              fill={`#${siWhatsapp.hex}`}
+            >
+              <path d={siWhatsapp.path} />
+            </svg>
+            WhatsApp 0857-1953-4353 ↗
+          </a>
+        </div>
       </Reveal>
     </section>
   );

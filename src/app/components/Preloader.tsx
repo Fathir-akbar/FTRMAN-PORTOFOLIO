@@ -39,7 +39,7 @@ const PRELOAD_ASSETS = [
 // Awal game saja: aset scene pertama (kamar FtrmanRoom), bukan seluruh game.
 // Ditunggu selama loading supaya pas game dibuka langsung tampil.
 const GAME_START_ASSETS = [
-  "/images/about-me-FTRMAN.png",
+  "/images/ftrmanstyle.png",
   "/images/win11-monitor.png",
   "/images/mujaer.png",
   "/images/catfoto.png",

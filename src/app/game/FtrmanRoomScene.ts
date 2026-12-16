@@ -588,7 +588,7 @@ export default class FtrmanRoomScene extends Phaser.Scene {
 
   preload(): void {
     // Foto buat bingkai interaktif (ambil dari aset about yang sudah ada)
-    this.load.image("about-photo", "/images/about-me-FTRMAN.png");
+    this.load.image("about-photo", "/images/ftrmanstyle.png");
     // Wallpaper Windows buat layar monitor di meja
     this.load.image("win-wallpaper", "/images/win11-monitor.png");
     // Kucing Jepri di kasur (sekaligus potretnya di kotak dialog)
@@ -720,10 +720,23 @@ export default class FtrmanRoomScene extends Phaser.Scene {
       .setDepth(3);
     memePoster.setScale(Math.min(20 / memePoster.width, 20 / memePoster.height));
 
-    // Bingkai foto tentang diriku
+    // Bingkai foto tentang diriku: foto diisi penuh ke lubang bingkai (32x28)
+    // dengan memotong sisi gambarnya supaya tidak gepeng.
     this.add.image(FRAME_X, FRAME_Y, "photo-frame").setDepth(2);
     const photo = this.add.image(FRAME_X, FRAME_Y, "about-photo").setDepth(3);
-    photo.setScale(Math.min(32 / photo.width, 28 / photo.height));
+    const frameW = 32;
+    const frameH = 28;
+    const srcW = photo.width;
+    const srcH = photo.height;
+    let cropW = srcW;
+    let cropH = srcH;
+    if (srcW / srcH > frameW / frameH) {
+      cropW = srcH * (frameW / frameH);
+    } else {
+      cropH = srcW / (frameW / frameH);
+    }
+    photo.setCrop((srcW - cropW) / 2, (srcH - cropH) / 2, cropW, cropH);
+    photo.setScale(frameH / cropH);
 
     // Rak dinding di atas meja
     this.add.image(SHELF_X, SHELF_Y, "wall-shelf").setOrigin(0, 0).setDepth(2);
