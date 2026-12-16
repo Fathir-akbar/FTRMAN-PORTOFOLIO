@@ -34,7 +34,9 @@ import {
   canUseFullscreen,
   exitAppFullscreen,
   isFullscreenActive,
+  lockEscapeKey,
   requestAppFullscreen,
+  unlockKeyboard,
 } from "../game/fullscreen";
 
 // Overlay fullscreen buat mini game Phaser. Phaser di-dynamic import
@@ -169,9 +171,22 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
   // Tombol fullscreen di menu pause hanya ada kalau browser mendukung.
   const [fullscreenSupported, setFullscreenSupported] = useState(false);
   const [fullscreenOn, setFullscreenOn] = useState(false);
+  const intentionalExitRef = useRef(false);
+  const wasFullscreenRef = useRef(false);
   useEffect(() => {
     setFullscreenSupported(canUseFullscreen());
-    const sync = () => setFullscreenOn(isFullscreenActive());
+    const sync = () => {
+      const active = isFullscreenActive();
+      // Esc browser keluar fullscreen: jangan biarkan layar besar hilang;
+      // masuk pause mode dan coba masuk fullscreen lagi.
+      if (wasFullscreenRef.current && !active && !intentionalExitRef.current && !closing) {
+        requestAppFullscreen();
+        setPauseOpen(true);
+      }
+      wasFullscreenRef.current = active;
+      setFullscreenOn(active);
+    };
+    wasFullscreenRef.current = isFullscreenActive();
     sync();
     document.addEventListener("fullscreenchange", sync);
     document.addEventListener("webkitfullscreenchange", sync);
@@ -180,6 +195,13 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
       document.removeEventListener("webkitfullscreenchange", sync);
     };
   }, []);
+  // Selagi layar besar (fullscreen) aktif, kunci tombol Esc supaya browser
+  // tidak langsung keluar fullscreen, tapi Esc tetap bisa membuka pause.
+  useEffect(() => {
+    if (fullscreenOn) lockEscapeKey();
+    else unlockKeyboard();
+    return () => unlockKeyboard();
+  }, [fullscreenOn]);
   useEffect(() => {
     if (!pauseOpen) {
       setSettingsOpen(false);
@@ -355,6 +377,7 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
 
   const close = useCallback(() => {
     setClosing(true);
+    intentionalExitRef.current = true;
     // Keluar dari game juga keluar dari mode fullscreen.
     exitAppFullscreen();
     // Tunggu animasi fade-out 0.3s (sinkron dgn CSS) baru unmount
@@ -1912,8 +1935,13 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
                   type="button"
                   className="game-pause-button"
                   onClick={() => {
-                    if (fullscreenOn) exitAppFullscreen();
-                    else requestAppFullscreen();
+                    if (fullscreenOn) {
+                      intentionalExitRef.current = true;
+                      exitAppFullscreen();
+                      window.setTimeout(() => {
+                        intentionalExitRef.current = false;
+                      }, 500);
+                    } else requestAppFullscreen();
                   }}
                 >
                   {fullscreenOn

@@ -45,6 +45,33 @@ export function requestAppFullscreen(): void {
   }
 }
 
+type KeyboardLockNavigator = Navigator & {
+  keyboard?: {
+    lock?: (keyCodes?: string[]) => Promise<void>;
+    unlock?: () => void;
+  };
+};
+
+export function lockEscapeKey(): void {
+  if (typeof navigator === "undefined") return;
+  const kb = (navigator as KeyboardLockNavigator).keyboard;
+  if (kb && typeof kb.lock === "function") {
+    void kb.lock(["Escape"]).catch(() => {});
+  }
+}
+
+export function unlockKeyboard(): void {
+  if (typeof navigator === "undefined") return;
+  const kb = (navigator as KeyboardLockNavigator).keyboard;
+  if (kb && typeof kb.unlock === "function") {
+    try {
+      kb.unlock();
+    } catch {
+      // Abaikan: keyboard mungkin tidak terkunci.
+    }
+  }
+}
+
 export function exitAppFullscreen(): void {
   if (typeof document === "undefined" || !isFullscreenActive()) return;
   const d = document as FullscreenDocument;
