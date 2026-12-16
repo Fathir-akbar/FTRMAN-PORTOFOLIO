@@ -107,7 +107,7 @@ export function getSave(id: string): SaveSlot | null {
 
 // Nama simpanan pertama untuk cerita ini. Simpanan berikutnya memakai
 // akhiran angka: "malam meteor 2", "malam meteor 3", dst.
-const FIRST_SAVE_NAME = "malam meteor";
+export const FIRST_SAVE_NAME = "malam meteor";
 
 export function nextSaveName(): string {
   const names = new Set(readAll().map((s) => s.name));

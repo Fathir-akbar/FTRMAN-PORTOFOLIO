@@ -11,16 +11,31 @@ import { tt, useLang, setLang, type Lang } from "../lang";
 import { touchInput, resetTouchInput } from "../game/touchInput";
 import {
   createSave,
+  deleteSave,
   getSaveByName,
   isPlayerMode,
   listSaves,
   nextSaveName,
   overwriteSave,
   SECOND_SAVE_NAME,
+  setGameMode,
   upsertNamedSave,
   type SaveSlot,
 } from "../game/saveData";
-import { snapshotProgress } from "../game/progress";
+import {
+  applyProgress,
+  hasStoryStarted,
+  markStoryStarted,
+  resetPaper2Used,
+  resetPaperUsed,
+  snapshotProgress,
+} from "../game/progress";
+import {
+  canUseFullscreen,
+  exitAppFullscreen,
+  isFullscreenActive,
+  requestAppFullscreen,
+} from "../game/fullscreen";
 
 // Overlay fullscreen buat mini game Phaser. Phaser di-dynamic import
 // begitu overlay dibuka pertama kali — gak nambah bundle halaman utama.
@@ -34,7 +49,11 @@ type GameHandle = {
   destroy: (removeCanvas: boolean, noReturn?: boolean) => void;
   scene: {
     getScene: (key: string) => {
-      scene: { pause: () => void; resume: () => void };
+      scene: {
+        pause: () => void;
+        resume: () => void;
+        start: (key: string, data?: Record<string, unknown>) => void;
+      };
       sys: { settings: { status: number; active: boolean } };
     } | null;
     pause: (key?: string) => unknown;
@@ -132,15 +151,48 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
   const chromeAddressRef = useRef<HTMLInputElement | null>(null);
   const gameRef = useRef<GameHandle | null>(null);
   const [closing, setClosing] = useState(false);
-  // Intro game: disclaimer fiksi dulu, baru kartu kontrol.
-  // Guest cuma lihat portofolio, jadi disclaimer hanya untuk mode player.
-  const [showDisclaimer, setShowDisclaimer] = useState(() => isPlayerMode());
+  // Disclaimer + intro hanya muncul saat pemain baru mulai cerita lewat
+  // pintu kamar, bukan saat overlay dibuka.
+  const [showDisclaimer, setShowDisclaimer] = useState(false);
   const [showControlsIntro, setShowControlsIntro] = useState(true);
+  // Peringatan "apakah anda yakin ingin bermain cerita?" (pintu kamar).
+  const [storyConfirmOpen, setStoryConfirmOpen] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  // Animasi intro ftr-mempersembahkan.png (fade in/out full screen).
+  const [storyIntro, setStoryIntro] = useState(false);
+  // Daftar simpanan di menu pause untuk memuat simpanan lama.
+  const [loadOpen, setLoadOpen] = useState(false);
   const [pauseOpen, setPauseOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // Tombol fullscreen di menu pause hanya ada kalau browser mendukung.
+  const [fullscreenSupported, setFullscreenSupported] = useState(false);
+  const [fullscreenOn, setFullscreenOn] = useState(false);
   useEffect(() => {
-    if (!pauseOpen) setSettingsOpen(false);
+    setFullscreenSupported(canUseFullscreen());
+    const sync = () => setFullscreenOn(isFullscreenActive());
+    sync();
+    document.addEventListener("fullscreenchange", sync);
+    document.addEventListener("webkitfullscreenchange", sync);
+    return () => {
+      document.removeEventListener("fullscreenchange", sync);
+      document.removeEventListener("webkitfullscreenchange", sync);
+    };
+  }, []);
+  useEffect(() => {
+    if (!pauseOpen) {
+      setSettingsOpen(false);
+      setLoadOpen(false);
+    } else {
+      setSaveSlots(listSaves());
+    }
   }, [pauseOpen]);
+  // Segarkan daftar simpanan saat dialog konfirmasi cerita dibuka.
+  useEffect(() => {
+    if (storyConfirmOpen) {
+      setSaveSlots(listSaves());
+      setConfirmDeleteId(null);
+    }
+  }, [storyConfirmOpen]);
   // Menu bis di scene luar lagi terbuka: ESC dipakai buat menutup menu itu,
   // bukan buat membuka pause.
   const [busMenuOpen, setBusMenuOpen] = useState(false);
@@ -155,6 +207,7 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
   const [saveName, setSaveName] = useState(nextSaveName());
   const [saveSlots, setSaveSlots] = useState<SaveSlot[]>([]);
   const [savedNote, setSavedNote] = useState("");
+  const [autoSaveVisible, setAutoSaveVisible] = useState(false);
   const [explorerOpen, setExplorerOpen] = useState(false);
   const [chromeOpen, setChromeOpen] = useState(false);
   // Desktop Windows: aplikasi yang lagi kebuka + panel Start
@@ -187,7 +240,14 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
       cancelled = true;
     };
   }, [openApp]);
-  const anyPopupOpen = aboutOpen || computerOpen || tvOpen || pauseOpen || !!savePaper;
+  const anyPopupOpen =
+    aboutOpen ||
+    computerOpen ||
+    tvOpen ||
+    pauseOpen ||
+    !!savePaper ||
+    storyConfirmOpen ||
+    storyIntro;
   // Scene aktif terakhir yang dilaporkan scene Phaser. Pause/resume harus
   // menyentuh scene ini, bukan selalu FtrmanRoom: kalau pemain lagi di luar
   // rumah (House/Sawah), pause di FtrmanRoom tidak berpengaruh dan scene
@@ -292,6 +352,8 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
 
   const close = useCallback(() => {
     setClosing(true);
+    // Keluar dari game juga keluar dari mode fullscreen.
+    exitAppFullscreen();
     // Tunggu animasi fade-out 0.3s (sinkron dgn CSS) baru unmount
     window.setTimeout(onClose, 300);
   }, [onClose]);
@@ -299,7 +361,7 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
   // Input pertama hanya menutup instruksi; kontrol game mulai pada input berikutnya.
   // Selagi disclaimer masih terbuka, tombol apa pun tidak boleh melewati intro.
   useEffect(() => {
-    if (!showControlsIntro || showDisclaimer) return;
+    if (!showControlsIntro || showDisclaimer || storyConfirmOpen || storyIntro) return;
 
     const dismissIntro = (event: KeyboardEvent) => {
       event.preventDefault();
@@ -309,14 +371,14 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
 
     window.addEventListener("keydown", dismissIntro, true);
     return () => window.removeEventListener("keydown", dismissIntro, true);
-  }, [showControlsIntro, showDisclaimer]);
+  }, [showControlsIntro, showDisclaimer, storyConfirmOpen, storyIntro]);
 
   // ESC menutup panel/jendela yang aktif terlebih dahulu, lalu pause game.
   // F juga buat mematikan komputer (scene lagi pause, jadi Phaser gak dengar).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // Disclaimer intro masih terbuka: jangan buka pause atau popup.
-      if (showDisclaimer) return;
+      // Disclaimer/konfirmasi/intro masih terbuka: jangan buka pause atau popup.
+      if (showDisclaimer || storyConfirmOpen || storyIntro) return;
       if (e.key === "Escape") {
         e.preventDefault();
         // Menu bis terbuka: Esc menutup menu bis lewat scene, lalu pause
@@ -394,6 +456,8 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
     tvOpen,
     savePaper,
     showDisclaimer,
+    storyConfirmOpen,
+    storyIntro,
     closeTv,
   ]);
 
@@ -432,9 +496,64 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
     }, 450);
   };
 
+  // Pemain menekan pintu kamar (game baru): minta konfirmasi dulu.
+  const confirmStory = () => {
+    setStoryConfirmOpen(false);
+    setShowDisclaimer(true);
+  };
+
+  // Disetujui di disclaimer: auto save "malam meteor" di intro, lalu
+  // putar animasi intro ftr-mempersembahkan.png sebelum masuk cerita.
+  const acceptDisclaimer = () => {
+    setShowDisclaimer(false);
+    if (isPlayerMode() && !hasStoryStarted()) {
+      markStoryStarted();
+    }
+    setStoryIntro(true);
+  };
+
+  // Intro selesai: lanjut masuk cerita (pintu kamar -> House).
+  useEffect(() => {
+    if (!storyIntro) return;
+    const id = window.setTimeout(() => {
+      setStoryIntro(false);
+      window.setTimeout(() => {
+        gameRef.current?.events.emit("ftrman:story-start");
+      }, 140);
+    }, 4300);
+    return () => window.clearTimeout(id);
+  }, [storyIntro]);
+
+  // Muat simpanan lama dari menu pause: lompat ke scene simpanan, tanpa
+  // disclaimer/intro karena ceritanya sudah pernah dimulai.
+  const loadSaveSlot = (save: SaveSlot) => {
+    setGameMode("player");
+    applyProgress(save.progress);
+    resetPaperUsed();
+    resetPaper2Used();
+    setPauseOpen(false);
+    setLoadOpen(false);
+    setSettingsOpen(false);
+    setSavePaper(null);
+    setStoryIntro(false);
+    setShowDisclaimer(false);
+    setStoryConfirmOpen(false);
+    setAboutOpen(false);
+    setTvOpen(false);
+    setComputerOpen(false);
+    setBusMenuOpen(false);
+    setSaveSlots(listSaves());
+    const g = gameRef.current;
+    if (!g) return;
+    const cur = activeSceneRef.current;
+    const sc = g.scene.getScene(cur);
+    g.scene.resume(cur);
+    sc?.scene.start(save.scene, { spawnX: save.spawnX });
+    activeSceneRef.current = save.scene;
+  };
+
   // Buka aplikasi desktop (pratinjau yang lagi kebuka ikut ditutup)
-  const openApplication = (app: "gallery" | "skills") => {
-    setOpenApp(app);
+  const openApplication = (app: "gallery" | "skills") => {    setOpenApp(app);
     setPreview(null);
     setStartOpen(false);
     setExplorerOpen(false);
@@ -533,8 +652,16 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
       game.events.on("ftrman:open-about", () => openPopup("about"));
       game.events.on("ftrman:open-tv", () => openPopup("tv"));
       game.events.on("ftrman:open-computer", () => openPopup("computer"));
+      game.events.on("ftrman:confirm-story", () => {
+        setStoryConfirmOpen(true);
+        popupOpenedAtRef.current = performance.now();
+      });
             game.events.on("ftrman:saves-changed", () => {
         setSaveSlots(listSaves());
+      });
+      game.events.on("ftrman:auto-saved", () => {
+        setAutoSaveVisible(true);
+        window.setTimeout(() => setAutoSaveVisible(false), 2500);
       });
       game.events.on(
         "ftrman:open-save-paper",
@@ -594,6 +721,26 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
     >
       {/* Host canvas Phaser (di-stretch penuh layar via CSS) */}
       <div ref={hostRef} className="game-overlay-host" />
+
+      {autoSaveVisible && (
+        <div
+          style={{
+            position: "fixed",
+            top: "16px",
+            left: "50%",
+            transform: "translateX(-50%)",
+            zIndex: 50,
+            padding: "8px 16px",
+            background: "rgba(0,0,0,0.75)",
+            color: "#fff",
+            borderRadius: "8px",
+            fontSize: "14px",
+            pointerEvents: "none",
+          }}
+        >
+          {tt(lang, "game auto save", "game auto save")}
+        </div>
+      )}
 
       {/* ===== Tombol pause HP: pojok kiri atas, khusus HP landscape ===== */}
       {!showControlsIntro && !anyPopupOpen && !busMenuOpen && (
@@ -675,6 +822,110 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
           </div>
       )}
 
+      {storyConfirmOpen && (
+        <div
+          className="game-mode-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label={tt(lang, "Mode cerita", "Story mode")}
+          onClick={() => setStoryConfirmOpen(false)}
+        >
+          <div className="game-mode-card" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className="game-mode-close"
+              onClick={() => setStoryConfirmOpen(false)}
+              aria-label={tt(lang, "Tutup", "Close")}
+            >
+              ✕
+            </button>
+            <h2 className="game-mode-title">
+              {tt(lang, "Simpanan kamu", "Your saves")}
+            </h2>
+            <div className="game-mode-actions">
+              <button
+                type="button"
+                className="game-mode-btn game-mode-btn-primary"
+                onClick={confirmStory}
+              >
+                <span className="game-mode-btn-name">
+                  {tt(lang, "New Game", "New Game")}
+                </span>
+                <span className="game-mode-btn-note">
+                  {tt(lang, "Mulai dari awal di kamar.", "Start over in the room.")}
+                </span>
+              </button>
+              {saveSlots.length === 0 ? (
+                <p className="game-mode-empty">
+                  {tt(lang, "Belum ada simpanan. Mainkan sebagai Player dulu, lalu ambil kertas melayang di depan bis setelah ngobrol dengan Fathir buat menyimpan.", "No saves yet. Play as Player first, then take the floating paper in front of the bus after talking to Fathir to save.")}
+                </p>
+              ) : (
+                saveSlots.map((save) => (
+                  <div key={save.id} className="game-mode-save">
+                    <div className="game-mode-save-info">
+                      <span className="game-mode-save-name">{save.name}</span>
+                      <span className="game-mode-save-meta">
+                        {new Date(save.updatedAt).toLocaleString(lang === "en" ? "en-US" : "id-ID")}
+                        {" · "}
+                        {save.scene === "House"
+                          ? tt(lang, "Depan rumah", "House front")
+                          : save.scene}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="game-mode-save-play"
+                      onClick={() => loadSaveSlot(save)}
+                    >
+                      {tt(lang, "Mainkan", "Play")}
+                    </button>
+                    <button
+                      type="button"
+                      className="game-mode-save-delete"
+                      onClick={() => {
+                        if (confirmDeleteId === save.id) {
+                          deleteSave(save.id);
+                          setSaveSlots(listSaves());
+                          setConfirmDeleteId(null);
+                        } else {
+                          setConfirmDeleteId(save.id);
+                        }
+                      }}
+                    >
+                      {confirmDeleteId === save.id
+                        ? tt(lang, "Yakin hapus?", "Sure?")
+                        : tt(lang, "Hapus", "Delete")}
+                    </button>
+                  </div>
+                ))
+              )}
+              <button
+                type="button"
+                className="game-mode-back"
+                onClick={() => setStoryConfirmOpen(false)}
+              >
+                ← {tt(lang, "Kembali", "Back")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {storyIntro && (
+        <div
+          className="game-story-intro"
+          role="dialog"
+          aria-modal="true"
+          aria-label="FTR mempersembahkan"
+        >
+          <img
+            src="/images/ftr-mempersembahkan.png"
+            alt="FTR mempersembahkan"
+            draggable={false}
+          />
+        </div>
+      )}
+
       {showDisclaimer && (
         <div
           className="game-controls-intro game-disclaimer"
@@ -700,7 +951,7 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
             <button
               type="button"
               className="game-disclaimer-btn"
-              onClick={() => setShowDisclaimer(false)}
+              onClick={acceptDisclaimer}
             >
               {tt(lang, "SAYA MENGERTI", "I UNDERSTAND")}
             </button>
@@ -1566,6 +1817,55 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
                     English
                   </button>
                 </div>
+              )}
+              <button
+                type="button"
+                className="game-pause-button"
+                aria-expanded={loadOpen}
+                onClick={() => {
+                  setSaveSlots(listSaves());
+                  setLoadOpen((v) => !v);
+                }}
+              >
+                {tt(lang, "Muat Simpanan", "Load Save")}
+              </button>
+              {loadOpen && (
+                <div
+                  className="game-pause-settings"
+                  role="group"
+                  aria-label={tt(lang, "Simpanan", "Saves")}
+                >
+                  {saveSlots.length === 0 ? (
+                    <p className="game-pause-settings-label">
+                      {tt(lang, "Belum ada simpanan.", "No saves yet.")}
+                    </p>
+                  ) : (
+                    saveSlots.map((slot) => (
+                      <button
+                        key={slot.id}
+                        type="button"
+                        className="game-pause-button game-pause-button-lang"
+                        onClick={() => loadSaveSlot(slot)}
+                      >
+                        {slot.name} · {slot.scene}
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+              {fullscreenSupported && (
+                <button
+                  type="button"
+                  className="game-pause-button"
+                  onClick={() => {
+                    if (fullscreenOn) exitAppFullscreen();
+                    else requestAppFullscreen();
+                  }}
+                >
+                  {fullscreenOn
+                    ? tt(lang, "Keluar Full Screen", "Exit Full Screen")
+                    : tt(lang, "Full Screen", "Full Screen")}
+                </button>
               )}
               <button
                 type="button"

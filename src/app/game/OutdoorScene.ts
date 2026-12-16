@@ -17,11 +17,17 @@ import {
   hasPaperUsed,
   hasPaper2Used,
   hasSeenMeteorNews,
+  hasStoryStarted,
   hasSwordHeld,
   hasWakeUpShown,
   hasZombieDefeated,
   hasZombie2Defeated,
+  hasBossDefeated,
+  hasF4HelperUnlocked,
+  hasLabCutsceneDone,
   getExtraZombiesDefeated,
+  markBossDefeated,
+  markF4HelperUnlocked,
   markExtraZombieDefeated,
   markF4IntroDone,
   markFathirNewsTalked,
@@ -33,10 +39,13 @@ import {
   markZombieDefeated,
   markZombie2Defeated,
   markWalkTalked,
+  snapshotProgress,
 } from "./progress";
 import {
   consumePendingSpawn,
+  FIRST_SAVE_NAME,
   isPlayerMode,
+  upsertNamedSave,
 } from "./saveData";
 import { touchInput } from "./touchInput";
 import { t } from "../lang";
@@ -364,7 +373,180 @@ const SWING_COOLDOWN_MS = 430;
 const ZOMBIE_ATTACK_DAMAGE = 10;
 const ZOMBIE_ATTACK_GAP_MS = 1300;
 // Jumlah zombie tambahan setelah zombie kedua.
-const EXTRA_ZOMBIES = 5;
+const EXTRA_ZOMBIES = 12;
+
+// --- Bos zombie di ujung kanan gua (public/images/boszombie.png) --------
+// Lembar gambar 600x327 berisi 4 baris pose: jalan 12 frame, lari 8 frame,
+// mati 9 frame, dan hantam tanah 7 frame. Label teks di kiri atas tiap baris
+// tidak ikut terpotong karena crop per frame diambil dari kotak badannya.
+const BOSS_KEY = "boss-zombie-sheet";
+// Bos zombie pertama dibuat mudah dikalahkan (tanpa zombi kecil). Setelah
+// kalah, muncul 3 bos zombie yang menyerang bersama dan jauh lebih sakit.
+const BOSS_HP = 200;
+const BOSS_SCALE = 2.4;
+const BOSS_Y_OFFSET = 10;
+const BOSS_WALK_SPEED = 0.045;
+const BOSS_AGGRO_SPEED = 0.055;
+const BOSS_STOP_GAP = 64;
+const BOSS_ATTACK_DAMAGE = 10;
+const BOSS_ATTACK_GAP_MS = 1600;
+
+// --- Gelombang 3 bos zombie setelah bos pertama kalah -------------------
+const SQUAD_BOSS_HP = 500;
+const SQUAD_BOSS_DAMAGE = 18;
+const SQUAD_BOSS_ATTACK_GAP_MS = 1200;
+const SQUAD_BOSS_WALK_SPEED = 0.06;
+const SQUAD_BOSS_AGGRO_SPEED = 0.08;
+const SQUAD_BOSS_XS = [340, 510, 680];
+
+// --- F4 sebagai bantuan (public/images/F4help.png) -----------------------
+// Lembar 600x300 berisi 10 frame 120x150 (2 baris x 5 kolom). Frame 0-4
+// terbang menebas ke kanan, frame 5-9 urutan mendarat; frame ke-10
+// (indeks 9) adalah pose berdiri.
+const F4HELP_KEY = "f4-help-sheet";
+const F4HELP_FRAME_W = 120;
+const F4HELP_FRAME_H = 150;
+const F4HELP_FRAME_COUNT = 10;
+const F4HELP_STAND_FRAME = 9;
+const F4HELP_SCALE = 0.74;
+// Jeda 5 detik sebelum F4 bisa dipanggil lagi.
+const F4_SUMMON_COOLDOWN_MS = 5000;
+const F4HELP_FLY_Y = 16;
+// Pemain baru "dilihat" bos kalau sudah sedekat ini dengan ujung kanan gua.
+const BOSS_ACTIVATE_RANGE = 560;
+// Jarak posisi bos dari tepi kanan gambar dalamtanah terakhir (sebelum
+// gambar ujunggua.png).
+const BOSS_POST_MARGIN = 90;
+
+// --- Ujung gua ---------------------------------------------------------
+// Satu gambar penutup (ujunggua.png) ditambahkan setelah 5 gambar gua.
+const END_BG_KEY = "tempat-kosong-end-bg";
+const END_NEAR = 66;
+// Jarak titik interaksi "lanjutkan?" dari tepi kanan dunia.
+const END_INTERACT_MARGIN = 70;
+// Jarak zombi kecil tambahan dari bos saat bos mulai mengejar.
+const BOSS_MINION_OFFSETS = [-170, 130];
+
+// Tiap frame disimpan sebagai kotak sendiri [x0, y0, x1, y1] yang pas dengan
+// badannya. Ini penting untuk baris lari: sebagian pose kakinya lebih tinggi
+// di lembar aslinya, jadi kalau dipotong per baris penuh badannya terlihat
+// melayang saat animasi lari diputar.
+type BossRowFrames = {
+  name: string;
+  boxes: Array<[number, number, number, number]>;
+};
+const BOSS_ROWS: BossRowFrames[] = [
+  {
+    name: "walk",
+    boxes: [
+      [10, 16, 53, 72], [60, 16, 101, 72], [107, 16, 150, 72],
+      [157, 16, 199, 72], [206, 16, 247, 72], [255, 16, 296, 72],
+      [303, 16, 344, 72], [352, 16, 393, 72], [401, 16, 442, 72],
+      [449, 16, 491, 72], [498, 16, 540, 72], [547, 16, 589, 72],
+    ],
+  },
+  {
+    name: "aggro",
+    boxes: [
+      [8, 96, 63, 150], [67, 97, 123, 150], [126, 96, 181, 150],
+      [185, 97, 239, 150], [242, 97, 300, 148], [304, 98, 358, 150],
+      [362, 98, 416, 150], [420, 98, 473, 150],
+    ],
+  },
+  {
+    name: "dying",
+    boxes: [
+      [9, 171, 66, 228], [69, 171, 124, 235], [131, 179, 190, 228],
+      [196, 189, 257, 228], [261, 194, 322, 228], [326, 196, 389, 235],
+      [392, 202, 452, 235], [456, 206, 521, 235], [526, 206, 591, 235],
+    ],
+  },
+  {
+    name: "slam",
+    boxes: [
+      [16, 257, 66, 317], [93, 251, 154, 324], [174, 258, 239, 324],
+      [264, 253, 329, 324], [357, 257, 426, 324], [444, 262, 508, 324],
+      [531, 257, 581, 317],
+    ],
+  },
+];
+
+function buildBossFrames(scene: Phaser.Scene): void {
+  const texture = scene.textures.get(BOSS_KEY);
+  if (!texture || texture.has("boss-walk-0")) return;
+  for (const row of BOSS_ROWS) {
+    row.boxes.forEach(([x0, y0, x1, y1], i) => {
+      texture.add(`boss-${row.name}-${i}`, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+    });
+  }
+}
+
+// Loker tempat FTRMAN bisa bersembunyi dari zombie (digambar sendiri).
+const LOCKER_TEX_W = 58;
+const LOCKER_TEX_H = 104;
+const LOCKER_NEAR = 58;
+function drawLockerTexture(scene: Phaser.Scene, key: string): void {
+  if (scene.textures.exists(key)) return;
+  const g = scene.add.graphics();
+  g.setVisible(false);
+  // Bayangan badan + rangka logam.
+  g.fillStyle(0x2f3a3a, 1);
+  g.fillRect(2, 0, LOCKER_TEX_W - 4, LOCKER_TEX_H);
+  g.fillStyle(0x56635f, 1);
+  g.fillRect(5, 3, LOCKER_TEX_W - 10, LOCKER_TEX_H - 9);
+  // Pintu kiri & kanan (loker dua pintu).
+  g.fillStyle(0x6d7a74, 1);
+  g.fillRect(8, 7, 20, 85);
+  g.fillRect(30, 7, 20, 85);
+  g.lineStyle(1, 0x2f3a3a, 1);
+  g.strokeRect(8, 7, 20, 85);
+  g.strokeRect(30, 7, 20, 85);
+  // Celah udara atas.
+  g.lineStyle(1, 0x2f3a3a, 0.9);
+  for (let y = 15; y <= 25; y += 4) {
+    g.lineBetween(12, y, 24, y);
+    g.lineBetween(34, y, 46, y);
+  }
+  // Gagang pintu.
+  g.fillStyle(0xe0e6e4, 1);
+  g.fillRect(24, 46, 3, 10);
+  g.fillRect(31, 46, 3, 10);
+  // Kaki loker.
+  g.fillStyle(0x1f2928, 1);
+  g.fillRect(4, LOCKER_TEX_H - 6, 8, 6);
+  g.fillRect(LOCKER_TEX_W - 12, LOCKER_TEX_H - 6, 8, 6);
+  g.generateTexture(key, LOCKER_TEX_W, LOCKER_TEX_H);
+  g.destroy();
+}
+
+// Posisi loker di sepanjang gua (dunia 1200 x 5 = 6000 px).
+const LOCKER_XS = [900, 1900, 2900, 3900, 4900, 5520];
+
+type Enemy = {
+  kind: "zombie" | "boss";
+  sprite: Phaser.GameObjects.Sprite;
+  shadow: Phaser.GameObjects.Image;
+  hp: number;
+  maxHp: number;
+  state: "approach" | "hurt" | "dying" | "dead";
+  hurtUntil: number;
+  attackUntil: number;
+  nextAttackAt: number;
+  safeUntil: number;
+  passive: boolean;
+  hpBar: Phaser.GameObjects.Graphics;
+  hpText?: Phaser.GameObjects.Text;
+  // Bos berdiri diam di ujung kanan sampai pemain mendekat.
+  dormant?: boolean;
+  homeX?: number;
+  // Jalan mondar-mandir pelan saat pemain bersembunyi di loker.
+  patrolDir?: number;
+  patrolMin?: number;
+  patrolMax?: number;
+  attackDamage: number;
+  attackGapMs: number;
+  stopGap: number;
+};
 
 type ZombieRow = { name: string; y: number; h: number; x: number; w: number; count: number };
 const ZOMBIE_ROWS: ZombieRow[] = [
@@ -1186,6 +1368,47 @@ const TEMPAT_KOSONG_CHAT: Record<string, ChatNode> = {
     text: "tetapi ini semacam experimen gagal dari sebuah lab",
     textEn: "this is some kind of failed experiment from a lab",
   },
+  // Dibuka saat bos zombie di ujung gua mulai mengejar.
+  boss1: {
+    speaker: "ftrman",
+    text: "itu zombi besar?!",
+    textEn: "that's a giant zombie?!",
+    next: "boss2",
+  },
+  boss2: {
+    speaker: "f4",
+    text: "tenang, aku akan ada di sisi mu",
+    textEn: "relax, I will be by your side",
+  },
+  // Bantuan F4 saat darah FTRMAN tinggal 10%.
+  f4_rescue1: {
+    speaker: "f4",
+    text: "FTRMAN!",
+    textEn: "FTRMAN!",
+  },
+  f4_rescue2: {
+    speaker: "f4",
+    text: "kau bisa memanggil ku jika butuh bantuan",
+    textEn: "you can call me if you need help",
+  },
+  // Gelombang 3 bos zombie setelah bos pertama kalah.
+  boss_wave1: {
+    speaker: "ftrman",
+    text: "eh?!",
+    textEn: "eh?!",
+    next: "boss_wave2",
+  },
+  boss_wave2: {
+    speaker: "ftrman",
+    text: "ada banyak sekali zombinya!",
+    textEn: "there are so many zombies!",
+    next: "boss_wave3",
+  },
+  boss_wave3: {
+    speaker: "f4",
+    text: "tetap maju dan lawan!",
+    textEn: "keep moving forward and fight!",
+  },
 };
 
 // Tempat kosong sementara setelah meteor jatuh.
@@ -1200,8 +1423,8 @@ export const TEMPAT_KOSONG_PLACE: OutdoorPlace = {
   bgKey: "tempat-kosong-bg",
   bgPath: "/images/dalamtanah.png",
   worldW: 1200,
-  // Gambar gua diulang ke kanan sampai tiga kali, jadi dunianya 3x lebih panjang.
-  bgRepeat: 3,
+  // Gambar gua diulang ke kanan sampai lima kali, jadi dunianya 5x lebih panjang.
+  bgRepeat: 5,
   // Garis tanah mengikuti jalan setapak di gambar dalamtanah.png.
   groundRatio: 0.63,
   startX: 180,
@@ -1267,6 +1490,7 @@ export default class OutdoorScene extends Phaser.Scene {
   private keyA!: Phaser.Input.Keyboard.Key;
   private keyD!: Phaser.Input.Keyboard.Key;
   private keyF!: Phaser.Input.Keyboard.Key;
+  private keyE!: Phaser.Input.Keyboard.Key;
   private keyShift!: Phaser.Input.Keyboard.Key;
   private player!: Phaser.GameObjects.Sprite;
   private shadow!: Phaser.GameObjects.Image;
@@ -1329,6 +1553,7 @@ export default class OutdoorScene extends Phaser.Scene {
   // Layar judul chapter: pemain belum bisa jalan selagi ini terbuka.
   private chapterLayer?: Phaser.GameObjects.Container;
   private chapterOpen = false;
+  private malangAutosaved = false;
   private chapterOpenedAt = 0;
   private chapterClosing = false;
   // Animasi bangun FTRMAN di tempat kosong: pemain belum bisa jalan
@@ -1355,23 +1580,30 @@ export default class OutdoorScene extends Phaser.Scene {
   private swordHeld = false;
   // --- Musuh zombie + ayunan pedang + HP ------------------------------
   // Satu zombie muncul dari kanan setelah dialog pedang selesai.
-  private zombie?: {
-    sprite: Phaser.GameObjects.Sprite;
-    shadow: Phaser.GameObjects.Image;
-    hp: number;
-    state: "approach" | "hurt" | "dying" | "dead";
-    hurtUntil: number;
-    attackUntil: number;
-    nextAttackAt: number;
-    // Sebelum waktu ini zombie diam dulu (setelah pemain bangkit lagi).
-    safeUntil: number;
-    // Belum menyerang sampai pemain menebasnya dulu (pertemuan pertama).
-    passive: boolean;
-    // Garis HP merah di atas zombie.
-    hpBar: Phaser.GameObjects.Graphics;
-  };
+  private zombie?: Enemy;
+  // Bos zombie di ujung kanan gua (gambar terakhir).
+  private boss?: Enemy;
+  private bossIntroShown = false;
+  private bossIntroPanning = false;
+  private bossFightStartX?: number;
+  private worldCenterY = 0;
   private zombieScheduled = false;
   private nextZombieScheduled = false;
+  // Loker persembunyian + status pemain sedang bersembunyi.
+  private lockerPrompt?: Phaser.GameObjects.Container;
+  private lockerPromptLabel?: Phaser.GameObjects.Text;
+  private hiddenLockerIndex = -1;
+  // Dua zombi kecil yang muncul saat melawan bos.
+  private bossMinions: Enemy[] = [];
+  private bossMinionsSpawned = false;
+  // 3 bos zombie gelombang kedua (menyerang bersama setelah bos pertama kalah).
+  private bossSquad: Enemy[] = [];
+  private bossWaveTriggered = false;
+  // Posisi bos di ujung kanan gambar dalamtanah terakhir.
+  private bossHomeX = 0;
+  // Interaksi "lanjutkan?" di ujung gua + pesan dummy-nya.
+  private endPrompt?: Phaser.GameObjects.Container;
+  private endNotice?: Phaser.GameObjects.Container;
   // Pemain sedang mati (HP habis) lalu bangkit lagi di titik mulai bertarung.
   private dying = false;
   // Posisi pemain saat pertarungan dimulai (titik ulang setelah mati).
@@ -1386,6 +1618,20 @@ export default class OutdoorScene extends Phaser.Scene {
   private hpBarShown = 100;
   private hpDisplay?: Phaser.GameObjects.Container;
   private hpBar?: Phaser.GameObjects.Graphics;
+  // --- Bantuan F4 -------------------------------------------------------
+  // Adegan F4 datang saat darah FTRMAN 10% (sekali per pertarungan bos).
+  private f4RescueTriggered = false;
+  // Selama adegan/gerakan F4 berlangsung, pemain dan musuh diam dulu.
+  private f4CutsceneActive = false;
+  // Tombol F4 kanan layar sudah muncul (bisa dipanggil dengan E).
+  private f4SummonUnlocked = false;
+  // F4 sedang terbang memanggil bantuan (dari tombol E).
+  private f4SummonBusy = false;
+  private f4SummonQueued = false;
+  private f4Sprite?: Phaser.GameObjects.Sprite;
+  private f4Button?: Phaser.GameObjects.Container;
+  private f4CooldownText?: Phaser.GameObjects.Text;
+  private f4CooldownUntil = 0;
 
   constructor(place: OutdoorPlace) {
     super(place.key);
@@ -1397,6 +1643,7 @@ export default class OutdoorScene extends Phaser.Scene {
     // wakeUp hanya dari cerita malam (kedatangan pertama di TempatKosong).
     this.wakeUpRequested = !!data?.wakeUp;
     this.spawnX = data?.spawnX ?? consumePendingSpawn(this.place.key);
+    this.malangAutosaved = false;
   }
 
   // Ladang hijau luas: langit, gunung jauh, dan hamparan sawah bergaris.
@@ -1551,7 +1798,7 @@ export default class OutdoorScene extends Phaser.Scene {
     if (this.place.bus && !this.textures.exists("bus-sprite")) {
       this.load.image("bus-sprite", "/images/bus1.png?v=2");
     }
-    if (this.place.npc) {
+    if (this.place.npc && !hasLabCutsceneDone()) {
       if (!this.textures.exists("fathir-npc")) {
         this.load.image("fathir-npc", "/images/Fathir-npc.png");
       }
@@ -1584,23 +1831,35 @@ export default class OutdoorScene extends Phaser.Scene {
     if (this.place.emptyBg && !this.textures.exists(SWORD_KEY)) {
       this.load.spritesheet(
         SWORD_KEY,
-        "/images/ftrman-sword-sheet.png?v=2",
+        "/images/ftrman-sword-sheet.png?v=4",
         { frameWidth: SWORD_FRAME_W, frameHeight: SWORD_FRAME_H }
       );
     }
     if (this.place.emptyBg && !this.textures.exists(SWORD_WALK_KEY)) {
       this.load.spritesheet(
         SWORD_WALK_KEY,
-        "/images/ftrmanswordwalk.png?v=2",
+        "/images/ftrmanswordwalk.png?v=4",
         { frameWidth: SWORD_FRAME_W, frameHeight: SWORD_FRAME_H }
       );
     }
     if (this.place.emptyBg && !this.textures.exists(SWORD_RUN_KEY)) {
       this.load.spritesheet(
         SWORD_RUN_KEY,
-        "/images/ftrmanswordrun.png?v=2",
+        "/images/ftrmanswordrun.png?v=4",
         { frameWidth: SWORD_FRAME_W, frameHeight: SWORD_FRAME_H }
       );
+    }
+    if (this.place.emptyBg && !this.textures.exists(BOSS_KEY)) {
+      this.load.image(BOSS_KEY, "/images/boszombie.png");
+    }
+    if (this.place.emptyBg && !this.textures.exists(F4HELP_KEY)) {
+      this.load.spritesheet(F4HELP_KEY, "/images/F4help.png", {
+        frameWidth: F4HELP_FRAME_W,
+        frameHeight: F4HELP_FRAME_H,
+      });
+    }
+    if (this.place.emptyBg && !this.textures.exists(END_BG_KEY)) {
+      this.load.image(END_BG_KEY, "/images/ujunggua.png");
     }
   }
 
@@ -1638,8 +1897,22 @@ export default class OutdoorScene extends Phaser.Scene {
     this.swordReady = false;
     this.swordHeld = false;
     this.zombie = undefined;
+    this.boss = undefined;
     this.zombieScheduled = false;
     this.nextZombieScheduled = false;
+    this.lockerPrompt = undefined;
+    this.lockerPromptLabel = undefined;
+    this.hiddenLockerIndex = -1;
+    this.bossMinions = [];
+    this.bossMinionsSpawned = false;
+    this.bossSquad = [];
+    this.bossWaveTriggered = false;
+    this.bossHomeX = 0;
+    this.bossIntroShown = false;
+    this.bossIntroPanning = false;
+    this.bossFightStartX = undefined;
+    this.endPrompt = undefined;
+    this.endNotice = undefined;
     this.dying = false;
     this.fightStartX = undefined;
     this.swingStartAt = -1;
@@ -1650,6 +1923,15 @@ export default class OutdoorScene extends Phaser.Scene {
     this.hpBarShown = 100;
     this.hpDisplay = undefined;
     this.hpBar = undefined;
+    this.f4RescueTriggered = false;
+    this.f4CutsceneActive = false;
+    this.f4SummonUnlocked = false;
+    this.f4SummonBusy = false;
+    this.f4SummonQueued = false;
+    this.f4Sprite = undefined;
+    this.f4Button = undefined;
+    this.f4CooldownText = undefined;
+    this.f4CooldownUntil = 0;
 
     // --- Latar: gambar 1408x768 diskalakan selebar dunia ---
     // Malang belum punya gambar: ladang digambar sendiri di canvas.
@@ -1660,17 +1942,20 @@ export default class OutdoorScene extends Phaser.Scene {
       drawSwordTexture(this, "ftrman-sword");
       buildZombieFrames(this);
       this.buildZombieAnims();
+      buildBossFrames(this);
+      this.buildBossAnims();
+      this.buildF4HelpAnims();
       this.buildSwordAnims();
       drawHudPortrait(this, "hud-portrait");
+      drawLockerTexture(this, "cave-locker");
     }
     const source = this.textures
       .get(this.place.bgKey)
       .getSourceImage() as HTMLImageElement;
     const tileW = this.place.worldW ?? WORLD_W;
     const bgRepeat = this.place.bgRepeat ?? 1;
-    const worldW = tileW * bgRepeat;
+    const mainW = tileW * bgRepeat;
     const worldH = Math.round((source.height / source.width) * tileW);
-    this.worldW = worldW;
     this.groundY = Math.round(worldH * this.place.groundRatio);
 
     // Gambar ilustrasi (bukan pixel art) -> pakai filter halus, bukan NEAREST.
@@ -1685,6 +1970,34 @@ export default class OutdoorScene extends Phaser.Scene {
         .setDisplaySize(tileW, worldH)
         .setDepth(0);
     }
+
+    // Gambar ujung gua (ujunggua.png) ditambahkan setelah gambar terakhir.
+    // Lantai di gambar ini lebih rendah dari lantai gua biasa, jadi gambar
+    // diperbesar sedikit dan dinaikkan supaya jalan setapaknya sejajar.
+    let worldW = mainW;
+    if (this.place.emptyBg && this.textures.exists(END_BG_KEY)) {
+      const endSource = this.textures
+        .get(END_BG_KEY)
+        .getSourceImage() as HTMLImageElement;
+      const endPathFromBottom = worldH * 0.325;
+      const endLift = worldH * 0.042;
+      const endDisplayH =
+        (worldH * (endPathFromBottom + endLift)) / endPathFromBottom;
+      const endW = Math.round(
+        (endSource.width / endSource.height) * endDisplayH
+      );
+      this.add
+        .image(mainW, worldH - endDisplayH, END_BG_KEY)
+        .setOrigin(0, 0)
+        .setDisplaySize(endW, endDisplayH)
+        .setDepth(0);
+      this.textures.get(END_BG_KEY).setFilter(Phaser.Textures.FilterMode.LINEAR);
+      worldW = mainW + endW;
+    }
+    this.worldW = worldW;
+    this.worldCenterY = worldH / 2;
+    // Bos tetap di ujung kanan gambar dalamtanah terakhir (sebelum ujunggua).
+    this.bossHomeX = mainW - BOSS_POST_MARGIN;
 
     // --- Tekstur bantu (sekali saja, global) ---
     if (!this.textures.exists("outdoor-shadow")) {
@@ -1752,6 +2065,13 @@ export default class OutdoorScene extends Phaser.Scene {
       .setScale(playerScale)
       .setDepth(6);
 
+    // Loker persembunyian + bos zombie + titik "lanjutkan?" di ujung gua.
+    if (this.place.emptyBg) {
+      this.buildLockers();
+      this.buildEndPrompt();
+      if (!hasBossDefeated()) this.spawnBoss();
+    }
+
     // React (tombol Esc di overlay) menyuruh menu bis ditutup, lalu React
     // membuka pause. Tanpa handler ini menu bis akan tetap terlihat di
     // belakang pause.
@@ -1769,13 +2089,13 @@ export default class OutdoorScene extends Phaser.Scene {
     });
 
     // React memberi tahu setelah kertas kedua dipakai buat menyimpan.
-    // Setelah simpanan dibuat, dialog F4 masuk sendiri 3 detik kemudian.
+    // Setelah simpanan dibuat, dialog F4 masuk sendiri 2 detik kemudian.
     this.game.events.on("ftrman:paper2-saved", () => {
       markPaper2Used();
       this.paper2?.destroy();
       this.paper2 = undefined;
       this.paper2Prompt?.setVisible(false);
-      this.scheduleF4Intro(3000);
+      this.scheduleF4Intro(2000);
     });
 
     // --- Input ---
@@ -1783,6 +2103,7 @@ export default class OutdoorScene extends Phaser.Scene {
     this.keyA = this.input.keyboard!.addKey("A", false);
     this.keyD = this.input.keyboard!.addKey("D", false);
     this.keyF = this.input.keyboard!.addKey("F", false);
+    this.keyE = this.input.keyboard!.addKey("E", false);
     this.keyShift = this.input.keyboard!.addKey(
       Phaser.Input.Keyboard.KeyCodes.SHIFT, false
     );
@@ -1846,7 +2167,7 @@ export default class OutdoorScene extends Phaser.Scene {
     }
 
     // --- Fathir berdiri di depan rumah ---
-    if (this.place.npc) {
+    if (this.place.npc && !hasLabCutsceneDone()) {
       const friend = this.place.npc;
       const friendScale = friend.scale ?? FATHIR_SCALE;
       // Gambar Fathir punya ±10 px kosong di bawah telapak kaki; geser turun
@@ -1903,7 +2224,8 @@ export default class OutdoorScene extends Phaser.Scene {
       if (
         !this.place.chat &&
         hasSeenMeteorNews() &&
-        !hasFathirNewsTalked()
+        !hasFathirNewsTalked() &&
+        !hasLabCutsceneDone()
       ) {
         this.time.delayedCall(420, () => {
           if (!this.scene.isActive()) return;
@@ -1921,8 +2243,23 @@ export default class OutdoorScene extends Phaser.Scene {
     cam.centerOn(this.player.x, worldH / 2);
     cam.fadeIn(320, 0, 0, 0);
 
+    // Tombol bantuan F4 di kanan layar tetap muncul kalau sudah terbuka.
+    if (this.place.emptyBg && hasF4HelperUnlocked()) {
+      this.f4SummonUnlocked = true;
+      this.showF4Button();
+    }
+
     // --- Layar judul chapter (mis. "malam meteor" saat tiba di Malang) ---
     this.showChapter();
+
+    // Setelah cutscene lab (bersambung) selesai, tampilkan objective
+    // "game sedang bersambung" di map rumah.
+    if (this.place.key === "House" && hasLabCutsceneDone()) {
+      this.showObjectiveHud(
+        true,
+        t("game sedang bersambung, mohon bersabar", "game is continuing, please be patient")
+      );
+    }
 
     // Animasi bangun FTRMAN di tempat kosong (hanya saat pertama tiba dari
     // cerita malam; statusnya mengikuti simpanan, jadi animasi tetap jalan
@@ -1965,8 +2302,8 @@ export default class OutdoorScene extends Phaser.Scene {
         }
       } else if (hasWakeUpShown()) {
         // Masuk lagi ke tempat ini dari simpanan (mis. simpanan "di mana
-        // ini?"): dialog F4 muncul 3 detik kemudian.
-        this.scheduleF4Intro(3000);
+        // ini?"): dialog F4 muncul 2 detik kemudian.
+        this.scheduleF4Intro(2000);
       }
     }
   }
@@ -2065,6 +2402,27 @@ export default class OutdoorScene extends Phaser.Scene {
         if (this.chapterLayer === layer) this.chapterLayer = undefined;
         this.chapterOpen = false;
         this.chapterClosing = false;
+        // Autosave "malam meteor" setelah scene malam meteor (Malang) lewat.
+        if (
+          this.place.key === "Malang" &&
+          isPlayerMode() &&
+          hasStoryStarted() &&
+          !this.malangAutosaved
+        ) {
+          this.malangAutosaved = true;
+          try {
+            upsertNamedSave(
+              FIRST_SAVE_NAME,
+              "Malang",
+              this.place.startX,
+              snapshotProgress()
+            );
+            this.game.events.emit("ftrman:saves-changed");
+            this.game.events.emit("ftrman:auto-saved");
+          } catch {
+            // Abaikan kegagalan penyimpanan.
+          }
+        }
       },
     });
   }
@@ -2331,11 +2689,11 @@ export default class OutdoorScene extends Phaser.Scene {
       this.objectiveText?.setText(lines[lines.length - 1]);
       return;
     }
-    // Jeda dibikin lama supaya sempat dibaca: tiap kalimat tampil 6 detik,
-    // baru ganti ke kalimat berikutnya. Kalimat terakhir tetap di situ.
+    // Tiap kalimat tampil sebentar, lalu ganti ke kalimat berikutnya.
+    // Kalimat terakhir tetap di situ.
     this.objectiveText?.setText(lines[0]);
-    this.time.delayedCall(6000, () => this.objectiveText?.setText(lines[1]));
-    this.time.delayedCall(12000, () => this.objectiveText?.setText(lines[2]));
+    this.time.delayedCall(2500, () => this.objectiveText?.setText(lines[1]));
+    this.time.delayedCall(5000, () => this.objectiveText?.setText(lines[2]));
   }
 
   // Panel tujuan menempel di kanan atas layar (ikut kamera tiap frame).
@@ -2592,6 +2950,256 @@ export default class OutdoorScene extends Phaser.Scene {
     }
   }
 
+  // Animasi bos zombie dari lembar boszombie.png (dibuat sekali).
+  private buildBossAnims(): void {
+    if (!this.textures.exists(BOSS_KEY)) return;
+    const defs: Array<[string, string, number, number]> = [
+      ["boss-walk", "walk", 8, -1],
+      ["boss-aggro", "aggro", 11, -1],
+      ["boss-damage", "walk", 14, 0],
+      ["boss-dying", "dying", 10, 0],
+      ["boss-slam", "slam", 12, 0],
+    ];
+    for (const [key, rowName, frameRate, repeat] of defs) {
+      if (this.anims.exists(key)) continue;
+      const row = BOSS_ROWS.find((r) => r.name === rowName);
+      if (!row) continue;
+      this.anims.create({
+        key,
+        frames: row.boxes.map((_, i) => ({
+          key: BOSS_KEY,
+          frame: `boss-${row.name}-${i}`,
+        })),
+        frameRate,
+        repeat,
+      });
+    }
+  }
+
+  // Animasi F4 terbang menebas (frame 0-4, menghadap kanan).
+  private buildF4HelpAnims(): void {
+    if (!this.textures.exists(F4HELP_KEY)) return;
+    this.textures.get(F4HELP_KEY).setFilter(Phaser.Textures.FilterMode.LINEAR);
+    if (this.anims.exists("f4-help-fly")) return;
+    this.anims.create({
+      key: "f4-help-fly",
+      frames: this.anims.generateFrameNumbers(F4HELP_KEY, { start: 0, end: 4 }),
+      frameRate: 16,
+      repeat: -1,
+    });
+  }
+
+  // Loker-loker di sepanjang gua.
+  private buildLockers(): void {
+    if (!this.textures.exists("cave-locker")) return;
+    for (const x of LOCKER_XS) {
+      this.add
+        .image(x, this.groundY + 4, "outdoor-shadow")
+        .setOrigin(0.5, 0.5)
+        .setScale(2.2, 1.2)
+        .setDepth(5.5);
+      this.add
+        .image(x, this.groundY, "cave-locker")
+        .setOrigin(0.5, 1)
+        .setDepth(5.8);
+    }
+    const label = smooth(
+      this.add.text(0, 0, "", textStyle(15, 3)).setOrigin(0.5, 0.5)
+    );
+    const key = smooth(
+      this.add
+        .text(0, 16, "[F]", textStyle(12, 3))
+        .setOrigin(0.5, 0.5)
+        .setColor("#ffd08a")
+    );
+    this.lockerPromptLabel = label;
+    this.lockerPrompt = this.add
+      .container(0, this.groundY - 140, [label, key])
+      .setDepth(11)
+      .setVisible(false);
+  }
+
+  private nearestLockerIndex(): number {
+    let best = -1;
+    let bestDist = LOCKER_NEAR;
+    for (let i = 0; i < LOCKER_XS.length; i++) {
+      const dist = Math.abs(this.player.x - LOCKER_XS[i]);
+      if (dist <= bestDist) {
+        bestDist = dist;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  private isPlayerHidden(): boolean {
+    return this.hiddenLockerIndex >= 0;
+  }
+
+  private enterLocker(index: number): void {
+    const x = LOCKER_XS[index];
+    if (x === undefined) return;
+    this.hiddenLockerIndex = index;
+    this.attackQueued = false;
+    this.swingStartAt = -1;
+    this.player.stop();
+    this.player.x = x;
+    this.player.setVisible(false);
+    this.shadow.setVisible(false);
+  }
+
+  private exitLocker(): void {
+    if (!this.isPlayerHidden()) return;
+    this.hiddenLockerIndex = -1;
+    this.player.setVisible(true);
+    this.shadow.setVisible(true);
+    // Kembalikan tekstur berdiri yang benar (jangan pakai nama animasi).
+    if (this.swordSheetActive()) {
+      this.playerSheet = SWORD_KEY;
+      this.player.setScale((this.place.playerScale ?? 1) * SWORD_SCALE);
+      this.player.setTexture(SWORD_KEY, 0);
+    } else {
+      this.playerSheet = this.facingLeft
+        ? PLAYER_KEY_WALK_LEFT
+        : PLAYER_KEY_WALK_RIGHT;
+      this.player.setTexture(this.playerSheet, 0);
+      this.player.setScale(this.place.playerScale ?? 1);
+    }
+    this.player.setFlipX(this.facingLeft);
+  }
+
+  // Saat pemain sembunyi di loker, zombie berjalan santai mondar-mandir:
+  // tidak mengejar dan tidak menyerang pemain.
+  private wanderEnemyWhileHidden(
+    e: Enemy,
+    delta: number,
+    walkAnim: string
+  ): void {
+    const speed =
+      (e.kind === "boss" ? BOSS_WALK_SPEED : ZOMBIE_WALK_SPEED) * 0.65;
+    let minX = Math.max(40, e.patrolMin ?? 40);
+    let maxX = Math.min(this.worldW - 40, e.patrolMax ?? this.worldW - 40);
+    // Zombie yang tadinya mengejar pemain bisa jauh dari area patrolinya.
+    // Geser area patroli ke posisi zombie sekarang supaya tidak teleport
+    // balik ke tempat lamanya (terlihat seperti menghilang).
+    if (e.sprite.x < minX || e.sprite.x > maxX) {
+      minX = Math.max(40, e.sprite.x - 150);
+      maxX = Math.min(this.worldW - 40, e.sprite.x + 150);
+      e.patrolMin = minX;
+      e.patrolMax = maxX;
+    }
+    let dir = e.patrolDir ?? 1;
+    let nx = e.sprite.x + dir * speed * delta;
+    if (nx <= minX) {
+      dir = 1;
+      nx = Math.max(minX, e.sprite.x);
+    } else if (nx >= maxX) {
+      dir = -1;
+      nx = Math.min(maxX, e.sprite.x);
+    }
+    e.patrolDir = dir;
+    e.sprite.x = nx;
+    e.shadow.x = nx;
+    e.sprite.setFlipX(dir < 0);
+    this.playEnemyAnim(e, walkAnim);
+  }
+
+  private updateLockerPrompt(): void {
+    const prompt = this.lockerPrompt;
+    const label = this.lockerPromptLabel;
+    if (!prompt || !label) return;
+    if (this.isPlayerHidden()) {
+      label.setText(t("keluar loker", "leave locker"));
+      prompt.setPosition(LOCKER_XS[this.hiddenLockerIndex], this.groundY - 148 + this.bob());
+      prompt.setVisible(true);
+      return;
+    }
+    const near = this.nearestLockerIndex();
+    if (near < 0) {
+      prompt.setVisible(false);
+      return;
+    }
+    label.setText("hide");
+    prompt.setPosition(LOCKER_XS[near], this.groundY - 148 + this.bob());
+    prompt.setVisible(true);
+  }
+
+  // Titik interaksi "lanjutkan?" di ujung kanan gua (dummy).
+  private buildEndPrompt(): void {
+    if (!this.place.emptyBg) return;
+    const x = this.worldW - END_INTERACT_MARGIN;
+    const label = smooth(
+      this.add.text(0, 0, t("lanjutkan?", "continue?"), textStyle(17, 3)).setOrigin(0.5, 0.5)
+    );
+    const key = smooth(
+      this.add
+        .text(0, 18, "[F]", textStyle(13, 3))
+        .setOrigin(0.5, 0.5)
+        .setColor("#ffd08a")
+    );
+    this.endPrompt = this.add
+      .container(x, this.groundY - 140, [label, key])
+      .setDepth(11)
+      .setVisible(false);
+  }
+
+  private nearCaveEnd(): boolean {
+    if (!this.place.emptyBg) return false;
+    return Math.abs(this.player.x - (this.worldW - END_INTERACT_MARGIN)) <= END_NEAR;
+  }
+
+  // Dummy: belum ada lanjutan setelah ujung gua.
+  private showEndNotice(): void {
+    this.endNotice?.destroy();
+    const items: Phaser.GameObjects.GameObject[] = [];
+    const panel = this.add.graphics();
+    panel.fillStyle(0x000000, 0.9);
+    panel.fillRect(-180, -28, 360, 56);
+    panel.lineStyle(2, 0xffffff, 1);
+    panel.strokeRect(-179, -27, 358, 54);
+    items.push(panel);
+    items.push(
+      smooth(
+        this.add
+          .text(0, 0, t("belum ada lanjutan", "no continuation yet"), {
+            fontFamily: "Arial, Helvetica, sans-serif",
+            fontStyle: "bold",
+            fontSize: "18px",
+            color: "#ffffff",
+          })
+          .setOrigin(0.5, 0.5)
+      )
+    );
+    const notice = this.add.container(0, 0, items).setDepth(35).setScale(1 / ZOOM);
+    this.endNotice = notice;
+    this.updateEndNoticeLayout();
+    this.time.delayedCall(2400, () => {
+      if (this.endNotice === notice) {
+        notice.destroy();
+        this.endNotice = undefined;
+      }
+    });
+  }
+
+  private goToLab(): void {
+    if (this.leaving) return;
+    this.leaving = true;
+    this.cameras.main.fadeOut(320, 0, 0, 0);
+    this.cameras.main.once(
+      Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE,
+      () => this.scene.start("LabScene")
+    );
+  }
+
+  private updateEndNoticeLayout(): void {
+    const notice = this.endNotice;
+    if (!notice) return;
+    const cam = this.cameras.main;
+    cam.preRender();
+    const view = cam.worldView;
+    notice.setPosition(view.centerX, view.bottom - 100);
+  }
+
   // Jadwalkan zombie muncul (sekali saja).
   private scheduleZombie(delay: number): void {
     if (!this.place.emptyBg || this.zombieScheduled || this.zombie) return;
@@ -2640,10 +3248,11 @@ export default class OutdoorScene extends Phaser.Scene {
     this.buildZombieAnims();
     // Titik mulai bertarung: posisi pemain saat zombie pertama muncul.
     if (this.fightStartX === undefined) this.fightStartX = this.player.x;
+    // Zombie muncul langsung di dalam map (tidak pernah di luar batas kanan).
     const x = Phaser.Math.Clamp(
       this.player.x + ZOMBIE_SPAWN_GAP,
-      this.player.x + 320,
-      this.worldW + 20
+      Math.min(this.player.x + 200, this.worldW - 80),
+      this.worldW - 80
     );
     const shadow = this.add
       .image(x, this.groundY, "outdoor-shadow")
@@ -2659,9 +3268,11 @@ export default class OutdoorScene extends Phaser.Scene {
     sprite.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
     const hpBar = this.add.graphics().setDepth(6.9);
     this.zombie = {
+      kind: "zombie",
       sprite,
       shadow,
       hp: ZOMBIE_HP,
+      maxHp: ZOMBIE_HP,
       state: "approach",
       hurtUntil: 0,
       attackUntil: 0,
@@ -2670,6 +3281,12 @@ export default class OutdoorScene extends Phaser.Scene {
       // Zombie pertama pasif (tidak menyerang); zombie kedua menyerang.
       passive,
       hpBar,
+      attackDamage: ZOMBIE_ATTACK_DAMAGE,
+      attackGapMs: ZOMBIE_ATTACK_GAP_MS,
+      stopGap: ZOMBIE_STOP_GAP,
+      patrolDir: -1,
+      patrolMin: Math.max(40, x - 150),
+      patrolMax: Math.min(this.worldW - 40, x + 150),
     };
     this.drawZombieHpBar(this.zombie);
     if (graceMs > 0) {
@@ -2693,31 +3310,1059 @@ export default class OutdoorScene extends Phaser.Scene {
     this.zombie = undefined;
   }
 
-  // Garis HP merah di atas zombie: memendek saat kena damage.
-  private drawZombieHpBar(z: NonNullable<OutdoorScene["zombie"]>): void {
+  // Garis HP merah di atas zombie: memendek saat kena damage. Untuk bos,
+  // bar lebih besar dan ada persentase darah di dalam bar-nya.
+  private drawZombieHpBar(z: Enemy): void {
     const g = z.hpBar;
     g.clear();
-    if (z.state === "dying" || z.state === "dead") return;
+    if (z.state === "dying" || z.state === "dead") {
+      z.hpText?.setVisible(false);
+      return;
+    }
+    const p = Phaser.Math.Clamp(z.hp / z.maxHp, 0, 1);
+    if (z.kind === "boss") {
+      const w = 96;
+      const h = 18;
+      const x = z.sprite.x - w / 2;
+      // Tinggi tetap (tidak ikut tinggi frame) supaya bar tidak naik-turun.
+      const y = z.sprite.y - 57 * BOSS_SCALE - 14;
+      g.fillStyle(0x0b0b0b, 0.9);
+      g.fillRect(x - 2, y - 2, w + 4, h + 4);
+      g.fillStyle(0x3a1010, 1);
+      g.fillRect(x, y, w, h);
+      if (p > 0) {
+        g.fillStyle(0xe02020, 1);
+        g.fillRect(x, y, w * p, h);
+      }
+      if (z.hpText) {
+        z.hpText
+          .setVisible(true)
+          .setPosition(x + w / 2, y + h / 2)
+          .setText(`${Math.ceil(p * 100)}%`);
+      }
+      return;
+    }
     const w = 56;
     const h = 6;
     const x = z.sprite.x - w / 2;
     const y = z.sprite.y - 94;
     g.fillStyle(0x0b0b0b, 0.85);
     g.fillRect(x - 2, y - 2, w + 4, h + 4);
-    const p = Phaser.Math.Clamp(z.hp / ZOMBIE_HP, 0, 1);
     if (p > 0) {
       g.fillStyle(0xe02020, 1);
       g.fillRect(x, y, w * p, h);
     }
   }
 
-  private playZombieAnim(key: string, force = false): void {
-    const sprite = this.zombie?.sprite;
+  private playEnemyAnim(
+    enemy: Enemy | undefined,
+    key: string,
+    force = false
+  ): void {
+    const sprite = enemy?.sprite;
     if (!sprite || !sprite.active) return;
     if (!force && sprite.anims.currentAnim?.key === key && sprite.anims.isPlaying) {
       return;
     }
     sprite.play(key, force);
+  }
+
+  private playZombieAnim(key: string, force = false): void {
+    this.playEnemyAnim(this.zombie, key, force);
+  }
+
+  // --- Bos zombie -------------------------------------------------------
+  // Berdiri di ujung kanan gambar gua terakhir. Diam sampai pemain dekat,
+  // lalu mengejar dan menyerang. Darahnya lebih banyak dan persentasenya
+  // tampil di dalam bar HP.
+  private spawnBoss(): void {
+    if (!this.place.emptyBg || this.boss || hasBossDefeated()) return;
+    if (!this.textures.exists(BOSS_KEY)) return;
+    buildBossFrames(this);
+    this.buildBossAnims();
+    const x = this.bossHomeX || this.worldW - BOSS_POST_MARGIN;
+    const shadow = this.add
+      .image(x, this.groundY, "outdoor-shadow")
+      .setOrigin(0.5, 0.5)
+      .setDepth(5.5)
+      .setScale(3.4, 1.8);
+    const sprite = this.add
+      .sprite(x, this.groundY + BOSS_Y_OFFSET, BOSS_KEY, "boss-walk-0")
+      .setOrigin(0.5, 1)
+      .setScale(BOSS_SCALE)
+      .setDepth(6.2)
+      .setFlipX(true);
+    sprite.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+    const hpBar = this.add.graphics().setDepth(6.9);
+    const hpText = crisp(
+      this.add.text(0, 0, "100%", {
+        fontFamily: "Arial, Helvetica, sans-serif",
+        fontStyle: "bold",
+        fontSize: "11px",
+        color: "#ffffff",
+        stroke: "#000000",
+        strokeThickness: 2,
+      })
+    )
+      .setOrigin(0.5, 0.5)
+      .setDepth(7)
+      .setVisible(false);
+    this.boss = {
+      kind: "boss",
+      sprite,
+      shadow,
+      hp: BOSS_HP,
+      maxHp: BOSS_HP,
+      state: "approach",
+      hurtUntil: 0,
+      attackUntil: 0,
+      nextAttackAt: this.time.now + 700,
+      safeUntil: 0,
+      passive: false,
+      hpBar,
+      hpText,
+      dormant: true,
+      homeX: x,
+      attackDamage: BOSS_ATTACK_DAMAGE,
+      attackGapMs: BOSS_ATTACK_GAP_MS,
+      stopGap: BOSS_STOP_GAP,
+      patrolDir: -1,
+      patrolMin: Math.max(40, x - 70),
+      patrolMax: Math.min(this.worldW - 40, x + 70),
+    };
+    this.drawZombieHpBar(this.boss);
+  }
+
+  private updateBoss(delta: number): void {
+    const b = this.boss;
+    if (!b || b.state === "dying" || b.state === "dead") return;
+    const now = this.time.now;
+    b.sprite.setFlipX(b.sprite.x >= this.player.x);
+    this.drawZombieHpBar(b);
+    // Pemain bersembunyi di loker: bos jalan santai, tidak menyerang.
+    if (this.isPlayerHidden()) {
+      this.wanderEnemyWhileHidden(b, delta, "boss-walk");
+      return;
+    }
+    if (b.dormant) {
+      if (this.player.x < b.sprite.x - BOSS_ACTIVATE_RANGE) {
+        b.sprite.anims.stop();
+        if (b.sprite.frame.name !== "boss-walk-0") {
+          b.sprite.setTexture(BOSS_KEY, "boss-walk-0");
+        }
+        return;
+      }
+      b.dormant = false;
+      // Bos pertama muncul sendirian (tanpa zombi kecil) dan mudah dikalahkan.
+      const beginBossFight = () => {
+        this.playEnemyAnim(b, "boss-aggro", true);
+        if (this.zombie) this.playEnemyAnim(this.zombie, "zombie-aggro", true);
+        this.showObjectiveHud(
+          true,
+          t("kalahkan zombi besar", "defeat the giant zombie")
+        );
+        b.nextAttackAt = this.time.now + 700;
+      };
+      if (!this.bossIntroShown) {
+        this.bossIntroShown = true;
+        this.startBossIntro(b, beginBossFight);
+        return;
+      }
+      beginBossFight();
+    }
+    if (now < b.safeUntil || now < b.attackUntil) return;
+    if (b.state === "hurt") {
+      if (now >= b.hurtUntil) {
+        b.state = "approach";
+        this.playEnemyAnim(b, "boss-aggro", true);
+      }
+      return;
+    }
+    const dx = b.sprite.x - this.player.x;
+    const dist = Math.abs(dx);
+    if (dist > b.stopGap) {
+      const close = dist < 180;
+      this.playEnemyAnim(b, close ? "boss-aggro" : "boss-walk");
+      const speed = close ? BOSS_AGGRO_SPEED : BOSS_WALK_SPEED;
+      const dir = dx > 0 ? -1 : 1;
+      let nx = b.sprite.x + dir * speed * delta;
+      nx = Phaser.Math.Clamp(
+        nx,
+        dir < 0 ? this.player.x + b.stopGap : 0,
+        dir > 0 ? this.player.x - b.stopGap : this.worldW + 20
+      );
+      b.sprite.x = nx;
+      b.shadow.x = nx;
+      return;
+    }
+    this.playEnemyAnim(b, "boss-aggro");
+    if (now < b.nextAttackAt) return;
+    b.nextAttackAt = now + b.attackGapMs;
+    b.attackUntil = now + 520;
+    this.playEnemyAnim(b, "boss-slam", true);
+    const fromX = b.sprite.x;
+    const toX = this.player.x + (dx > 0 ? 34 : -34);
+    this.tweens.add({
+      targets: b.sprite,
+      x: toX,
+      duration: 220,
+      yoyo: true,
+      ease: "Sine.easeIn",
+      onComplete: () => {
+        if (b.sprite.active) b.sprite.x = fromX;
+        b.shadow.x = b.sprite.x;
+      },
+      onUpdate: () => {
+        b.shadow.x = b.sprite.x;
+      },
+    });
+    this.time.delayedCall(260, () => {
+      if (!this.scene.isActive() || this.boss !== b || b.state !== "approach") return;
+      if (this.isPlayerHidden()) return;
+      this.damagePlayer(b.attackDamage);
+    });
+  }
+
+  // Sebelum dialog bos: kamera geser ke bos dulu, baru dialog terbuka.
+  // Setelah dialog selesai, kamera kembali ke pemain.
+  private startBossIntro(b: Enemy, onDialogEnd: () => void): void {
+    this.bossIntroPanning = true;
+    // Selama kamera ke bos dan dialog, semua zombie diam dulu.
+    const freeze = (e?: Enemy) => {
+      if (!e?.sprite.active) return;
+      const key = e.kind === "boss" ? BOSS_KEY : ZOMBIE_KEY;
+      const frame = e.kind === "boss" ? "boss-walk-0" : "walk-0";
+      e.sprite.anims.stop();
+      e.sprite.setTexture(key, frame);
+    };
+    freeze(b);
+    for (const m of this.bossMinions) freeze(m);
+    freeze(this.zombie);
+    const cam = this.cameras.main;
+    const centerY = this.worldCenterY;
+    cam.stopFollow();
+    cam.pan(
+      Phaser.Math.Clamp(b.sprite.x, 0, this.worldW),
+      centerY,
+      550,
+      "Sine.easeInOut",
+      true,
+      (_c, progress) => {
+        if (progress < 1) return;
+        this.bossIntroPanning = false;
+        if (!this.scene.isActive()) return;
+        this.openChat("boss1");
+        if (this.dialogOpen) {
+          this.chatEndAction = () => {
+            // Titik bangkit setelah mati saat melawan bos: posisi tepat
+            // setelah dialog bos selesai.
+            this.bossFightStartX = this.player.x;
+            onDialogEnd();
+            this.returnCameraToPlayer();
+          };
+        } else {
+          this.bossFightStartX = this.player.x;
+          onDialogEnd();
+          this.returnCameraToPlayer();
+        }
+      }
+    );
+  }
+
+  private returnCameraToPlayer(): void {
+    const cam = this.cameras.main;
+    cam.pan(
+      this.player.x,
+      this.worldCenterY,
+      500,
+      "Sine.easeInOut",
+      true,
+      (_c, progress) => {
+        if (progress < 1 || !this.scene.isActive()) return;
+        cam.startFollow(this.player, true, 0.12, 0);
+        // startFollow menaruh kamera di posisi y pemain (dekat tanah);
+        // kembalikan ke tengah dunia seperti posisi awal.
+        cam.centerOnY(this.worldCenterY);
+      }
+    );
+  }
+
+  private hitBoss(): void {
+    const b = this.boss;
+    if (!b || b.state !== "approach") return;
+    b.dormant = false;
+    b.hp -= SWORD_DAMAGE;
+    this.drawZombieHpBar(b);
+    const spark = this.add
+      .image(b.sprite.x, b.sprite.y - 30 * BOSS_SCALE, "outdoor-dust")
+      .setTint(0xffffff)
+      .setScale(8)
+      .setDepth(6.8);
+    this.tweens.add({
+      targets: spark,
+      alpha: 0,
+      scale: 12,
+      duration: 220,
+      onComplete: () => spark.destroy(),
+    });
+    if (b.hp <= 0) {
+      this.drawZombieHpBar(b);
+      this.defeatBoss();
+      return;
+    }
+    b.state = "hurt";
+    b.hurtUntil = this.time.now + 400;
+    this.playEnemyAnim(b, "boss-damage", true);
+    const side = b.sprite.x >= this.player.x ? 1 : -1;
+    const pushed = b.sprite.x + side * 12;
+    const nx =
+      side > 0
+        ? Phaser.Math.Clamp(pushed, this.player.x + b.stopGap, this.worldW + 20)
+        : Phaser.Math.Clamp(pushed, 0, this.player.x - b.stopGap);
+    this.tweens.add({
+      targets: b.sprite,
+      x: nx,
+      duration: 160,
+      ease: "Sine.easeOut",
+      onUpdate: () => {
+        b.shadow.x = b.sprite.x;
+      },
+    });
+    b.shadow.x = nx;
+  }
+
+  private defeatBoss(): void {
+    const b = this.boss;
+    if (!b) return;
+    b.state = "dying";
+    b.hpBar.clear();
+    b.hpText?.setVisible(false);
+    this.playEnemyAnim(b, "boss-dying", true);
+    this.time.delayedCall(1400, () => {
+      if (this.boss !== b || b.state !== "dying") return;
+      b.state = "dead";
+      this.tweens.add({
+        targets: [b.sprite, b.shadow],
+        alpha: 0,
+        duration: 420,
+        ease: "Sine.easeOut",
+        onComplete: () => {
+          b.sprite.destroy();
+          b.shadow.destroy();
+          b.hpBar.destroy();
+          b.hpText?.destroy();
+          if (this.boss === b) this.boss = undefined;
+          // Bos pertama kalah: kamera maju memperlihatkan 3 bos zombie lagi.
+          this.startBossWave();
+        },
+      });
+    });
+  }
+
+  // --- Gelombang 3 bos zombie ------------------------------------------
+  // Setelah bos pertama kalah, kamera geser ke depan memperlihatkan 3 bos
+  // zombie, lalu dialog berjalan dan mereka menyerang bersama-sama.
+  private startBossWave(): void {
+    if (
+      this.bossWaveTriggered ||
+      hasBossDefeated() ||
+      !this.place.emptyBg
+    ) {
+      return;
+    }
+    this.bossWaveTriggered = true;
+    this.attackQueued = false;
+    this.swingStartAt = -1;
+    this.player.stop();
+    if (this.swordSheetActive()) this.player.setTexture(SWORD_KEY, 0);
+    this.spawnBossSquad();
+    const focus = this.bossSquad[1]?.sprite.x ?? this.player.x + 400;
+    this.bossIntroPanning = true;
+    const cam = this.cameras.main;
+    cam.stopFollow();
+    cam.pan(
+      focus,
+      this.worldCenterY,
+      700,
+      "Sine.easeInOut",
+      true,
+      (_c, progress) => {
+        if (progress < 1) return;
+        this.bossIntroPanning = false;
+        if (!this.scene.isActive()) return;
+        this.interactBlockedUntil = 0;
+        this.openChat("boss_wave1");
+        const begin = () => {
+          this.startBossSquadFight();
+          this.returnCameraToPlayer();
+        };
+        if (this.dialogOpen) this.chatEndAction = begin;
+        else begin();
+      }
+    );
+  }
+
+  private spawnBossSquad(): void {
+    if (!this.textures.exists(BOSS_KEY)) return;
+    buildBossFrames(this);
+    this.buildBossAnims();
+    const now = this.time.now;
+    SQUAD_BOSS_XS.forEach((offset, i) => {
+      const x = Phaser.Math.Clamp(
+        this.bossHomeX + offset,
+        120,
+        this.worldW - 120
+      );
+      const shadow = this.add
+        .image(x, this.groundY, "outdoor-shadow")
+        .setOrigin(0.5, 0.5)
+        .setDepth(5.5)
+        .setScale(3.4, 1.8);
+      const sprite = this.add
+        .sprite(x, this.groundY + BOSS_Y_OFFSET, BOSS_KEY, "boss-walk-0")
+        .setOrigin(0.5, 1)
+        .setScale(BOSS_SCALE)
+        .setDepth(6.2)
+        .setFlipX(true);
+      sprite.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+      const hpBar = this.add.graphics().setDepth(6.9);
+      const hpText = crisp(
+        this.add.text(0, 0, "100%", {
+          fontFamily: "Arial, Helvetica, sans-serif",
+          fontStyle: "bold",
+          fontSize: "11px",
+          color: "#ffffff",
+          stroke: "#000000",
+          strokeThickness: 2,
+        })
+      )
+        .setOrigin(0.5, 0.5)
+        .setDepth(7)
+        .setVisible(false);
+      const member: Enemy = {
+        kind: "boss",
+        sprite,
+        shadow,
+        hp: SQUAD_BOSS_HP,
+        maxHp: SQUAD_BOSS_HP,
+        state: "approach",
+        hurtUntil: 0,
+        attackUntil: 0,
+        // Semua menyerang hampir bersamaan supaya pukulannya terasa sakit.
+        nextAttackAt: now + 900,
+        safeUntil: 0,
+        passive: false,
+        hpBar,
+        hpText,
+        attackDamage: SQUAD_BOSS_DAMAGE,
+        attackGapMs: SQUAD_BOSS_ATTACK_GAP_MS,
+        stopGap: 64 + i * 30,
+        patrolDir: -1,
+        patrolMin: Math.max(40, x - 70),
+        patrolMax: Math.min(this.worldW - 40, x + 70),
+      };
+      this.bossSquad.push(member);
+      this.drawZombieHpBar(member);
+    });
+  }
+
+  private startBossSquadFight(): void {
+    const now = this.time.now;
+    for (const m of this.bossSquad) {
+      if (m.state !== "approach" && m.state !== "hurt") continue;
+      m.state = "approach";
+      m.nextAttackAt = now + 900;
+      m.attackUntil = 0;
+      m.safeUntil = 0;
+      this.playEnemyAnim(m, "boss-aggro", true);
+    }
+  }
+
+  private updateBossSquad(delta: number): void {
+    const now = this.time.now;
+    for (const m of [...this.bossSquad]) {
+      if (!m.sprite.active) continue;
+      if (m.state === "dying" || m.state === "dead") continue;
+      m.sprite.setFlipX(m.sprite.x >= this.player.x);
+      this.drawZombieHpBar(m);
+      if (this.isPlayerHidden()) {
+        this.wanderEnemyWhileHidden(m, delta, "boss-walk");
+        continue;
+      }
+      if (now < m.safeUntil || now < m.attackUntil) continue;
+      if (m.state === "hurt") {
+        if (now >= m.hurtUntil) {
+          m.state = "approach";
+          this.playEnemyAnim(m, "boss-aggro", true);
+        }
+        continue;
+      }
+      const dx = m.sprite.x - this.player.x;
+      const dist = Math.abs(dx);
+      if (dist > m.stopGap) {
+        const close = dist < 180;
+        this.playEnemyAnim(m, close ? "boss-aggro" : "boss-walk");
+        const speed = close ? SQUAD_BOSS_AGGRO_SPEED : SQUAD_BOSS_WALK_SPEED;
+        const dir = dx > 0 ? -1 : 1;
+        let nx = m.sprite.x + dir * speed * delta;
+        nx = Phaser.Math.Clamp(
+          nx,
+          dir < 0 ? this.player.x + m.stopGap : 0,
+          dir > 0 ? this.player.x - m.stopGap : this.worldW + 20
+        );
+        m.sprite.x = nx;
+        m.shadow.x = nx;
+        continue;
+      }
+      this.playEnemyAnim(m, "boss-aggro");
+      if (now < m.nextAttackAt) continue;
+      m.nextAttackAt = now + m.attackGapMs;
+      m.attackUntil = now + 520;
+      this.playEnemyAnim(m, "boss-slam", true);
+      const fromX = m.sprite.x;
+      const toX = this.player.x + (dx > 0 ? 34 : -34);
+      this.tweens.add({
+        targets: m.sprite,
+        x: toX,
+        duration: 220,
+        yoyo: true,
+        ease: "Sine.easeIn",
+        onComplete: () => {
+          if (m.sprite.active) m.sprite.x = fromX;
+          m.shadow.x = m.sprite.x;
+        },
+        onUpdate: () => {
+          m.shadow.x = m.sprite.x;
+        },
+      });
+      this.time.delayedCall(260, () => {
+        if (!this.scene.isActive()) return;
+        if (!this.bossSquad.includes(m)) return;
+        if (m.state !== "approach") return;
+        if (this.isPlayerHidden()) return;
+        this.damagePlayer(m.attackDamage);
+      });
+    }
+  }
+
+  private defeatSquadBoss(m: Enemy): void {
+    if (m.state === "dying" || m.state === "dead") return;
+    m.state = "dying";
+    m.hpBar.clear();
+    m.hpText?.setVisible(false);
+    this.playEnemyAnim(m, "boss-dying", true);
+    this.time.delayedCall(1400, () => {
+      if (m.state !== "dying") return;
+      m.state = "dead";
+      this.tweens.add({
+        targets: [m.sprite, m.shadow],
+        alpha: 0,
+        duration: 420,
+        ease: "Sine.easeOut",
+        onComplete: () => {
+          m.sprite.destroy();
+          m.shadow.destroy();
+          m.hpBar.destroy();
+          m.hpText?.destroy();
+          this.bossSquad = this.bossSquad.filter((e) => e !== m);
+          const alive = this.bossSquad.some(
+            (e) => e.state === "approach" || e.state === "hurt" || e.state === "dying"
+          );
+          if (!alive) this.onBossSquadCleared();
+        },
+      });
+    });
+  }
+
+  private onBossSquadCleared(): void {
+    if (hasBossDefeated()) return;
+    markBossDefeated();
+    this.showObjectiveHud(false);
+  }
+
+  private clearBossSquad(): void {
+    for (const m of [...this.bossSquad]) {
+      this.tweens.killTweensOf(m.sprite);
+      this.tweens.killTweensOf(m.shadow);
+      m.sprite.destroy();
+      m.shadow.destroy();
+      m.hpBar.destroy();
+      m.hpText?.destroy();
+    }
+    this.bossSquad = [];
+  }
+
+  private hitSquadBoss(m: Enemy): void {
+    if (m.state !== "approach") return;
+    m.hp -= SWORD_DAMAGE;
+    this.drawZombieHpBar(m);
+    const spark = this.add
+      .image(m.sprite.x, m.sprite.y - 30 * BOSS_SCALE, "outdoor-dust")
+      .setTint(0xffffff)
+      .setScale(8)
+      .setDepth(6.8);
+    this.tweens.add({
+      targets: spark,
+      alpha: 0,
+      scale: 12,
+      duration: 220,
+      onComplete: () => spark.destroy(),
+    });
+    if (m.hp <= 0) {
+      this.drawZombieHpBar(m);
+      this.defeatSquadBoss(m);
+      return;
+    }
+    m.state = "hurt";
+    m.hurtUntil = this.time.now + 400;
+    this.playEnemyAnim(m, "boss-damage", true);
+    const side = m.sprite.x >= this.player.x ? 1 : -1;
+    const pushed = m.sprite.x + side * 12;
+    const nx =
+      side > 0
+        ? Phaser.Math.Clamp(pushed, this.player.x + m.stopGap, this.worldW + 20)
+        : Phaser.Math.Clamp(pushed, 0, this.player.x - m.stopGap);
+    this.tweens.add({
+      targets: m.sprite,
+      x: nx,
+      duration: 160,
+      ease: "Sine.easeOut",
+      onUpdate: () => {
+        m.shadow.x = m.sprite.x;
+      },
+    });
+    m.shadow.x = nx;
+  }
+
+  private resetBoss(): void {
+    if (!this.place.emptyBg || hasBossDefeated() || !this.boss) return;
+    const b = this.boss;
+    this.tweens.killTweensOf(b.sprite);
+    b.state = "approach";
+    b.dormant = true;
+    b.hp = b.maxHp;
+    b.hurtUntil = 0;
+    b.attackUntil = 0;
+    b.nextAttackAt = this.time.now + 700;
+    b.safeUntil = this.time.now + 2000;
+    b.sprite.setAlpha(1);
+    b.sprite.x = b.homeX ?? this.bossHomeX;
+    b.shadow.x = b.sprite.x;
+    b.sprite.anims.stop();
+    b.sprite.setTexture(BOSS_KEY, "boss-walk-0");
+    b.sprite.setFlipX(true);
+    this.drawZombieHpBar(b);
+  }
+
+  // --- F4 sebagai bantuan ----------------------------------------------
+  // Semua karakter diam: hentikan animasi dan gerakan musuh saat adegan F4.
+  private freezeAllEnemies(): void {
+    const freeze = (e?: Enemy) => {
+      if (!e?.sprite.active) return;
+      this.tweens.killTweensOf(e.sprite);
+      this.tweens.killTweensOf(e.shadow);
+      const key = e.kind === "boss" ? BOSS_KEY : ZOMBIE_KEY;
+      const frame = e.kind === "boss" ? "boss-walk-0" : "walk-0";
+      e.sprite.anims.stop();
+      e.sprite.setTexture(key, frame);
+    };
+    freeze(this.boss);
+    freeze(this.zombie);
+    for (const m of this.bossMinions) freeze(m);
+    for (const m of this.bossSquad) freeze(m);
+  }
+
+  // Darah FTRMAN 10% saat melawan bos: dialog singkat "FTRMAN!", lalu
+  // F4 terbang dari belakang FTRMAN menembus bos dan mengalahkannya.
+  private startF4Rescue(): void {
+    if (this.f4RescueTriggered) return;
+    this.f4RescueTriggered = true;
+    this.f4CutsceneActive = true;
+    this.attackQueued = false;
+    this.swingStartAt = -1;
+    this.player.stop();
+    this.player.anims.timeScale = 1;
+    if (this.swordSheetActive()) {
+      this.playerSheet = SWORD_KEY;
+      this.player.setTexture(SWORD_KEY, 0);
+    } else {
+      this.player.setTexture(this.playerSheet, 0);
+    }
+    this.freezeAllEnemies();
+    this.interactBlockedUntil = 0;
+    this.openChat("f4_rescue1");
+    if (this.dialogOpen) {
+      this.chatEndAction = () => this.playF4RescueFlight();
+    } else {
+      this.playF4RescueFlight();
+    }
+  }
+
+  // Terbangkan F4: mulai dari belakang FTRMAN, menembus bos, lalu mendarat
+  // di depan FTRMAN menghadapnya (frame ke-10) dan bicara.
+  private playF4RescueFlight(): void {
+    if (!this.scene.isActive()) return;
+    const boss = this.boss;
+    const aliveSquad = this.bossSquad.filter(
+      (m) => m.sprite.active && m.state !== "dying" && m.state !== "dead"
+    );
+    let dir = this.facingLeft ? -1 : 1;
+    let targetX = this.player.x + dir * 170;
+    let endX = targetX + dir * 100;
+    if (boss && boss.state !== "dying" && boss.state !== "dead") {
+      dir = boss.sprite.x < this.player.x ? -1 : 1;
+      targetX = boss.sprite.x;
+      endX = targetX + dir * 100;
+    } else if (aliveSquad.length > 0) {
+      const xs = aliveSquad.map((m) => m.sprite.x);
+      const nearest = aliveSquad.reduce((a, b) =>
+        Math.abs(a.sprite.x - this.player.x) <= Math.abs(b.sprite.x - this.player.x)
+          ? a
+          : b
+      );
+      dir = nearest.sprite.x < this.player.x ? -1 : 1;
+      // F4 menembus semua bos: mulai dari yang terdekat sampai yang terjauh.
+      targetX = dir > 0 ? Math.min(...xs) : Math.max(...xs);
+      endX = (dir > 0 ? Math.max(...xs) : Math.min(...xs)) + dir * 100;
+    }
+    // FTRMAN menghadap ke arah F4 bergerak, supaya F4 muncul dari
+    // belakangnya (bukan dari depan) walau sebelumnya menghadap kiri.
+    this.facingLeft = dir < 0;
+    if (this.swordSheetActive()) {
+      this.playerSheet = SWORD_KEY;
+      this.player.setTexture(SWORD_KEY, 0);
+      this.player.setFlipX(this.facingLeft);
+    } else {
+      this.playerSheet = this.facingLeft
+        ? PLAYER_KEY_WALK_LEFT
+        : PLAYER_KEY_WALK_RIGHT;
+      this.player.setTexture(this.playerSheet, 0);
+    }
+    this.launchF4Dash(dir, endX, targetX, () => {
+      if (boss && this.boss === boss && boss.state !== "dying" && boss.state !== "dead") {
+        this.killBossWithF4(boss);
+      }
+      for (const m of aliveSquad) {
+        if (m.state === "dying" || m.state === "dead") continue;
+        this.drawF4Impact(m.sprite.x);
+        this.defeatSquadBoss(m);
+      }
+    }, () => {
+      this.time.delayedCall(240, () => {
+        if (!this.scene.isActive()) return;
+        this.moveF4ToFrontAndSpeak(dir);
+      });
+    });
+  }
+
+  // F4 terbang cepat dari belakang FTRMAN ke titik endX. onPass dipanggil
+  // saat F4 melewati passX (menembus musuh).
+  private launchF4Dash(
+    dir: number,
+    endX: number,
+    passX: number,
+    onPass?: () => void,
+    onDone?: () => void
+  ): void {
+    const f4 = this.add
+      .sprite(this.player.x - dir * 90, this.groundY - F4HELP_FLY_Y, F4HELP_KEY, 0)
+      .setOrigin(0.5, 1)
+      .setScale(F4HELP_SCALE)
+      .setDepth(8)
+      .setFlipX(dir < 0)
+      .setAlpha(0);
+    f4.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+    this.f4Sprite = f4;
+    if (this.anims.exists("f4-help-fly")) f4.play("f4-help-fly");
+    this.tweens.add({ targets: f4, alpha: 1, duration: 100 });
+    let passed = false;
+    const checkPass = () => {
+      if (passed) return;
+      const x = f4.x;
+      if ((dir > 0 && x >= passX) || (dir < 0 && x <= passX)) {
+        passed = true;
+        onPass?.();
+      }
+    };
+    this.tweens.add({
+      targets: f4,
+      x: endX,
+      duration: 420,
+      ease: "Quad.easeIn",
+      onUpdate: checkPass,
+      onComplete: () => {
+        if (!f4.active) return;
+        if (!passed) {
+          passed = true;
+          onPass?.();
+        }
+        onDone?.();
+      },
+    });
+  }
+
+  // Kilatan tebasan F4 saat menembus musuh.
+  private drawF4Impact(x: number): void {
+    const g = this.add.graphics().setDepth(7.5);
+    const cy = this.groundY - 56;
+    g.lineStyle(6, 0xdff6ff, 0.95);
+    g.lineBetween(x - 78, cy + 34, x + 78, cy - 34);
+    g.lineStyle(4, 0x8fe7ff, 0.9);
+    g.lineBetween(x - 62, cy - 30, x + 62, cy + 30);
+    this.tweens.add({
+      targets: g,
+      alpha: 0,
+      duration: 320,
+      ease: "Sine.easeOut",
+      onComplete: () => g.destroy(),
+    });
+    const spark = this.add
+      .image(x, cy, "outdoor-dust")
+      .setTint(0x9fe8ff)
+      .setScale(10)
+      .setDepth(7.6);
+    this.tweens.add({
+      targets: spark,
+      alpha: 0,
+      scale: 18,
+      duration: 320,
+      onComplete: () => spark.destroy(),
+    });
+  }
+
+  // Bos langsung mati ditembus F4, zombi kecilnya ikut tumbang.
+  private killBossWithF4(b: Enemy): void {
+    if (this.boss !== b) return;
+    if (b.state === "dying" || b.state === "dead") return;
+    this.drawF4Impact(b.sprite.x);
+    this.defeatBoss();
+    for (const m of [...this.bossMinions]) {
+      if (m.state === "approach" || m.state === "hurt") {
+        m.hp = 0;
+        this.drawZombieHpBar(m);
+        this.defeatMinion(m);
+      }
+    }
+  }
+
+  // F4 mendarat di depan FTRMAN, menghadap FTRMAN (frame ke-10), lalu bicara.
+  private moveF4ToFrontAndSpeak(dir: number): void {
+    const f4 = this.f4Sprite;
+    if (!f4 || !f4.active) return;
+    const standX = Phaser.Math.Clamp(
+      this.player.x + dir * 76,
+      48,
+      this.worldW - 48
+    );
+    this.tweens.add({
+      targets: f4,
+      x: standX,
+      y: this.groundY + 18,
+      duration: 300,
+      ease: "Sine.easeOut",
+      onComplete: () => {
+        if (!f4.active) return;
+        f4.anims.stop();
+        f4.setFlipX(dir > 0); // F4 di sisi depan FTRMAN: balik menghadap FTRMAN
+        f4.setTexture(F4HELP_KEY, F4HELP_STAND_FRAME);
+        f4.setPosition(standX, this.groundY + 18);
+        this.interactBlockedUntil = 0;
+        this.openChat("f4_rescue2");
+        if (this.dialogOpen) {
+          this.chatEndAction = () => this.hideF4AndUnlockButton();
+        } else {
+          this.hideF4AndUnlockButton();
+        }
+      },
+    });
+  }
+
+  // Setelah F4 bicara: F4 hilang, tombol F4 + [E] muncul di kanan layar.
+  private hideF4AndUnlockButton(): void {
+    const f4 = this.f4Sprite;
+    this.f4Sprite = undefined;
+    if (f4 && f4.active) {
+      this.tweens.add({
+        targets: f4,
+        alpha: 0,
+        y: f4.y - 24,
+        duration: 280,
+        ease: "Sine.easeOut",
+        onComplete: () => f4.destroy(),
+      });
+    }
+    this.f4CutsceneActive = false;
+    this.f4SummonBusy = false;
+    this.f4SummonUnlocked = true;
+    markF4HelperUnlocked();
+    this.showF4Button();
+  }
+
+  // Tombol F4 di kanan layar dengan tulisan kecil [E] di atasnya.
+  private showF4Button(): void {
+    if (this.f4Button || !this.place.emptyBg) return;
+    if (!this.textures.exists("f4-portrait")) buildF4Portrait(this);
+    const icon = this.add
+      .image(0, 0, "f4-portrait")
+      .setDisplaySize(44, 44)
+      .setOrigin(0.5, 0.5);
+    const key = crisp(
+      this.add
+        .text(0, -32, "[E]", {
+          fontFamily: "Arial, Helvetica, sans-serif",
+          fontStyle: "bold",
+          fontSize: "13px",
+          color: "#ffd08a",
+          stroke: "#0b1220",
+          strokeThickness: 3,
+        })
+        .setOrigin(0.5, 0.5)
+    );
+    const hit = this.add
+      .rectangle(0, -4, 54, 82, 0xffffff, 0)
+      .setOrigin(0.5, 0.5)
+      .setInteractive({ useHandCursor: true });
+    hit.on("pointerdown", () => {
+      this.f4SummonQueued = true;
+    });
+    const cooldown = crisp(
+      this.add
+        .text(0, 28, "", {
+          fontFamily: "Arial, Helvetica, sans-serif",
+          fontStyle: "bold",
+          fontSize: "12px",
+          color: "#ffd08a",
+          stroke: "#0b1220",
+          strokeThickness: 3,
+        })
+        .setOrigin(0.5, 0.5)
+    ).setVisible(false);
+    this.f4CooldownText = cooldown;
+    this.f4Button = this.add
+      .container(0, 0, [hit, icon, key, cooldown])
+      .setDepth(32);
+  }
+
+  // Posisi tombol F4 menempel di sisi kanan layar.
+  private updateF4ButtonLayout(): void {
+    const btn = this.f4Button;
+    if (!btn) return;
+    const cam = this.cameras.main;
+    cam.preRender();
+    const view = cam.worldView;
+    btn.setPosition(view.right - 34, view.centerY + 10);
+    btn.setScale((1 / ZOOM) * 0.92);
+    btn.setVisible(
+      this.f4SummonUnlocked &&
+        !this.f4CutsceneActive &&
+        !this.f4SummonBusy &&
+        !this.dialogOpen &&
+        !this.dying
+    );
+    // Tampilkan sisa jeda 5 detik di bawah ikon F4.
+    const remain = this.f4CooldownUntil - this.time.now;
+    if (remain > 0) {
+      btn.setAlpha(0.55);
+      this.f4CooldownText
+        ?.setVisible(true)
+        .setText(`${Math.ceil(remain / 1000)}s`);
+    } else {
+      btn.setAlpha(1);
+      this.f4CooldownText?.setVisible(false);
+    }
+  }
+
+  // Panggil F4 dengan E (atau klik tombol): F4 terbang dari belakang FTRMAN
+  // menembus musuh terdekat, lalu menghilang.
+  private triggerF4Summon(): void {
+    if (!this.f4SummonUnlocked || this.f4CutsceneActive || this.f4SummonBusy) return;
+    if (this.dialogOpen || this.dying || this.isPlayerHidden()) return;
+    // Masih jeda 5 detik: abaikan panggilan.
+    if (this.time.now < this.f4CooldownUntil) return;
+    this.f4CooldownUntil = this.time.now + F4_SUMMON_COOLDOWN_MS;
+    this.attackQueued = false;
+    this.f4SummonBusy = true;
+    this.f4CutsceneActive = true;
+    this.swingStartAt = -1;
+    this.player.stop();
+    this.freezeAllEnemies();
+    const enemies: Enemy[] = [];
+    const add = (e?: Enemy) => {
+      if (e && (e.state === "approach" || e.state === "hurt")) enemies.push(e);
+    };
+    add(this.boss);
+    add(this.zombie);
+    for (const m of this.bossMinions) add(m);
+    for (const m of this.bossSquad) add(m);
+    let target: Enemy | undefined;
+    let best = Infinity;
+    for (const e of enemies) {
+      const d = Math.abs(e.sprite.x - this.player.x);
+      if (d < best) {
+        best = d;
+        target = e;
+      }
+    }
+    const dir = target
+      ? target.sprite.x < this.player.x
+        ? -1
+        : 1
+      : this.facingLeft
+        ? -1
+        : 1;
+    const targetX = target ? target.sprite.x : this.player.x + dir * 150;
+    const endX = targetX + dir * (target ? 100 : 0);
+    // FTRMAN menghadap ke arah F4 bergerak, supaya F4 muncul dari
+    // belakangnya (bukan dari depan) walau sebelumnya menghadap kiri.
+    this.facingLeft = dir < 0;
+    if (this.swordSheetActive()) {
+      this.playerSheet = SWORD_KEY;
+      this.player.setTexture(SWORD_KEY, 0);
+      this.player.setFlipX(this.facingLeft);
+    } else {
+      this.playerSheet = this.facingLeft
+        ? PLAYER_KEY_WALK_LEFT
+        : PLAYER_KEY_WALK_RIGHT;
+      this.player.setTexture(this.playerSheet, 0);
+    }
+    this.launchF4Dash(dir, endX, targetX, () => {
+      if (!target) return;
+      if (target === this.boss) {
+        this.killBossWithF4(target);
+        return;
+      }
+      this.drawF4Impact(target.sprite.x);
+      if (target === this.zombie) {
+        target.hp = 0;
+        this.drawZombieHpBar(target);
+        this.defeatZombie();
+        return;
+      }
+      if (this.bossSquad.includes(target)) {
+        target.hp = 0;
+        this.drawZombieHpBar(target);
+        this.defeatSquadBoss(target);
+        return;
+      }
+      target.hp = 0;
+      this.drawZombieHpBar(target);
+      this.defeatMinion(target);
+    }, () => {
+      const f4 = this.f4Sprite;
+      this.f4Sprite = undefined;
+      if (f4 && f4.active) {
+        this.tweens.add({
+          targets: f4,
+          alpha: 0,
+          y: f4.y - 20,
+          duration: 240,
+          ease: "Sine.easeOut",
+          onComplete: () => f4.destroy(),
+        });
+      }
+      this.f4CutsceneActive = false;
+      this.f4SummonBusy = false;
+    });
   }
 
   // Gerakkan zombie tiap frame: jalan ke pemain, lalu menyerang kalau dekat.
@@ -2728,6 +4373,11 @@ export default class OutdoorScene extends Phaser.Scene {
     // Zombie selalu menghadap pemain (gambar aslinya menghadap kanan).
     z.sprite.setFlipX(z.sprite.x >= this.player.x);
     this.drawZombieHpBar(z);
+    // Pemain bersembunyi di loker: zombie jalan santai, tidak menyerang.
+    if (this.isPlayerHidden()) {
+      this.wanderEnemyWhileHidden(z, delta, "zombie-walk");
+      return;
+    }
     if (now < z.safeUntil || now < z.attackUntil) return;
     if (z.state === "hurt") {
       if (now >= z.hurtUntil) {
@@ -2779,7 +4429,204 @@ export default class OutdoorScene extends Phaser.Scene {
     });
     this.time.delayedCall(140, () => {
       if (!this.scene.isActive() || this.zombie !== z || z.state !== "approach") return;
+      if (this.isPlayerHidden()) return;
       this.damagePlayer(ZOMBIE_ATTACK_DAMAGE);
+    });
+  }
+
+  // Dua zombi kecil tambahan saat melawan bos. Mereka muncul langsung di
+  // dalam map (dekat bos), bukan dari luar map.
+  private spawnBossMinions(): void {
+    if (this.bossMinionsSpawned || this.bossMinions.length > 0) return;
+    if (!this.place.emptyBg || !this.textures.exists(ZOMBIE_KEY)) return;
+    this.bossMinionsSpawned = true;
+    buildZombieFrames(this);
+    this.buildZombieAnims();
+    const now = this.time.now;
+    const baseX = this.boss?.sprite.x ?? this.bossHomeX;
+    for (const offset of BOSS_MINION_OFFSETS) {
+      const x = Phaser.Math.Clamp(baseX + offset, 60, this.worldW - 60);
+      const shadow = this.add
+        .image(x, this.groundY, "outdoor-shadow")
+        .setOrigin(0.5, 0.5)
+        .setDepth(5.5)
+        .setScale(ZOMBIE_SCALE, 1);
+      const sprite = this.add
+        .sprite(x, this.groundY + ZOMBIE_Y_OFFSET, ZOMBIE_KEY, "aggro-0")
+        .setOrigin(0.5, 1)
+        .setScale(ZOMBIE_SCALE)
+        .setDepth(6.2)
+        .setFlipX(true);
+      sprite.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+      const hpBar = this.add.graphics().setDepth(6.9);
+      const minion: Enemy = {
+        kind: "zombie",
+        sprite,
+        shadow,
+        hp: ZOMBIE_HP,
+        maxHp: ZOMBIE_HP,
+        state: "approach",
+        hurtUntil: 0,
+        attackUntil: 0,
+        nextAttackAt: now + 900,
+        safeUntil: now + 500,
+        passive: false,
+        hpBar,
+        attackDamage: ZOMBIE_ATTACK_DAMAGE,
+        attackGapMs: ZOMBIE_ATTACK_GAP_MS,
+        stopGap: ZOMBIE_STOP_GAP,
+        patrolDir: 1,
+        patrolMin: Math.max(40, x - 90),
+        patrolMax: Math.min(this.worldW - 40, x + 90),
+      };
+      this.drawZombieHpBar(minion);
+      // Diam dulu (frame jalan pertama) sampai dialog bos selesai.
+      minion.sprite.setTexture(ZOMBIE_KEY, "walk-0");
+      this.bossMinions.push(minion);
+    }
+  }
+
+  private removeBossMinions(): void {
+    for (const m of this.bossMinions) {
+      this.tweens.killTweensOf(m.sprite);
+      this.tweens.killTweensOf(m.shadow);
+      m.state = "dead";
+      m.sprite.destroy();
+      m.shadow.destroy();
+      m.hpBar.destroy();
+      m.hpText?.destroy();
+    }
+    this.bossMinions = [];
+    this.bossMinionsSpawned = false;
+  }
+
+  private updateBossMinions(delta: number): void {
+    const now = this.time.now;
+    for (const m of [...this.bossMinions]) {
+      if (m.state === "dying" || m.state === "dead") continue;
+      m.sprite.setFlipX(m.sprite.x >= this.player.x);
+      this.drawZombieHpBar(m);
+      if (this.isPlayerHidden()) {
+        this.wanderEnemyWhileHidden(m, delta, "zombie-walk");
+        continue;
+      }
+      if (now < m.safeUntil || now < m.attackUntil) continue;
+      if (m.state === "hurt") {
+        if (now >= m.hurtUntil) {
+          m.state = "approach";
+          this.playEnemyAnim(m, "zombie-aggro", true);
+        }
+        continue;
+      }
+      const dx = m.sprite.x - this.player.x;
+      const dist = Math.abs(dx);
+      if (dist > m.stopGap) {
+        const close = dist < 150;
+        this.playEnemyAnim(m, close ? "zombie-aggro" : "zombie-walk");
+        const speed = close ? ZOMBIE_AGGRO_SPEED : ZOMBIE_WALK_SPEED;
+        const dir = dx > 0 ? -1 : 1;
+        const nx = Phaser.Math.Clamp(
+          m.sprite.x + dir * speed * delta,
+          40,
+          this.worldW - 40
+        );
+        m.sprite.x = nx;
+        m.shadow.x = nx;
+        continue;
+      }
+      this.playEnemyAnim(m, "zombie-aggro");
+      if (now < m.nextAttackAt) continue;
+      m.nextAttackAt = now + m.attackGapMs;
+      m.attackUntil = now + 360;
+      const fromX = m.sprite.x;
+      const toX = this.player.x + (dx > 0 ? 26 : -26);
+      this.tweens.add({
+        targets: m.sprite,
+        x: toX,
+        duration: 150,
+        yoyo: true,
+        ease: "Sine.easeIn",
+        onComplete: () => {
+          if (m.sprite.active) m.sprite.x = fromX;
+          m.shadow.x = m.sprite.x;
+        },
+        onUpdate: () => {
+          m.shadow.x = m.sprite.x;
+        },
+      });
+      this.time.delayedCall(140, () => {
+        if (!this.scene.isActive() || !this.bossMinions.includes(m)) return;
+        if (m.state !== "approach" || this.isPlayerHidden()) return;
+        this.damagePlayer(m.attackDamage);
+      });
+    }
+  }
+
+  private hitMinion(m: Enemy): void {
+    if (m.state !== "approach") return;
+    m.hp -= SWORD_DAMAGE;
+    this.drawZombieHpBar(m);
+    const spark = this.add
+      .image(m.sprite.x, m.sprite.y - 26 * ZOMBIE_SCALE, "outdoor-dust")
+      .setTint(0xffffff)
+      .setScale(6)
+      .setDepth(6.8);
+    this.tweens.add({
+      targets: spark,
+      alpha: 0,
+      scale: 9,
+      duration: 220,
+      onComplete: () => spark.destroy(),
+    });
+    if (m.hp <= 0) {
+      this.drawZombieHpBar(m);
+      this.defeatMinion(m);
+      return;
+    }
+    m.state = "hurt";
+    m.hurtUntil = this.time.now + 400;
+    this.playEnemyAnim(m, "zombie-damage", true);
+    const side = m.sprite.x >= this.player.x ? 1 : -1;
+    const pushed = m.sprite.x + side * 18;
+    const nx = Phaser.Math.Clamp(pushed, 40, this.worldW - 40);
+    this.tweens.add({
+      targets: m.sprite,
+      x: nx,
+      duration: 160,
+      ease: "Sine.easeOut",
+      onUpdate: () => {
+        m.shadow.x = m.sprite.x;
+      },
+    });
+    m.shadow.x = nx;
+  }
+
+  private defeatMinion(m: Enemy): void {
+    if (m.state === "dying" || m.state === "dead") return;
+    m.state = "dying";
+    m.hpBar.clear();
+    m.hpText?.setVisible(false);
+    this.playEnemyAnim(m, "zombie-dying", true);
+    this.time.delayedCall(920, () => {
+      if (m.state !== "dying") return;
+      this.playEnemyAnim(m, "zombie-death", true);
+    });
+    this.time.delayedCall(1500, () => {
+      if (m.state !== "dying") return;
+      m.state = "dead";
+      this.tweens.add({
+        targets: [m.sprite, m.shadow],
+        alpha: 0,
+        duration: 420,
+        ease: "Sine.easeOut",
+        onComplete: () => {
+          m.sprite.destroy();
+          m.shadow.destroy();
+          m.hpBar.destroy();
+          m.hpText?.destroy();
+          this.bossMinions = this.bossMinions.filter((e) => e !== m);
+        },
+      });
     });
   }
 
@@ -2839,12 +4686,29 @@ export default class OutdoorScene extends Phaser.Scene {
     if (this.swingHitDone) return;
     if (p < 0.45) return;
     this.swingHitDone = true;
-    const z = this.zombie;
-    if (!z || z.state !== "approach") return;
     const dir = this.facingLeft ? -1 : 1;
-    const dx = (z.sprite.x - this.player.x) * dir;
-    if (dx < -24 || dx > 86) return;
-    this.hitZombie();
+    const inRange = (e: Enemy | undefined, reach: number) => {
+      if (!e || e.state !== "approach") return false;
+      const dx = (e.sprite.x - this.player.x) * dir;
+      return dx >= -24 && dx <= reach;
+    };
+    if (inRange(this.zombie, 86)) {
+      this.hitZombie();
+      return;
+    }
+    const minion = this.bossMinions.find((m) => inRange(m, 86));
+    if (minion) {
+      this.hitMinion(minion);
+      return;
+    }
+    const squadBoss = this.bossSquad.find((m) => inRange(m, 108));
+    if (squadBoss) {
+      this.hitSquadBoss(squadBoss);
+      return;
+    }
+    if (inRange(this.boss, 108)) {
+      this.hitBoss();
+    }
   }
 
   // Pedang kena zombie: kurangi HP, zombie kena animasi TAKING DAMAGE dan
@@ -2906,7 +4770,7 @@ export default class OutdoorScene extends Phaser.Scene {
       if (!z.sprite.active || z.state !== "dying") return;
       this.playZombieAnim("zombie-death", true);
     });
-    this.time.delayedCall(1500, () => {
+    this.time.delayedCall(500, () => {
       if (this.zombie !== z || z.state !== "dying") return;
       z.state = "dead";
       this.tweens.add({
@@ -2920,7 +4784,9 @@ export default class OutdoorScene extends Phaser.Scene {
           if (this.zombie === z) this.zombie = undefined;
         },
       });
-      this.time.delayedCall(700, () => {
+      // Dialog zombie pertama muncul 0,5 detik setelah zombi kalah
+      // (fade bangkainya jalan bersamaan dengan dialog).
+      this.time.delayedCall(0, () => {
         if (!this.scene.isActive()) return;
         if (!z.passive) {
           // Zombie kedua dan seterusnya kalah: tanpa dialog, bar HP tetap
@@ -2936,6 +4802,7 @@ export default class OutdoorScene extends Phaser.Scene {
         this.openChat("zombie1");
         const afterZombieChat = () => {
           this.showHpHud();
+          this.showObjectiveHud(true, t("kalahkan zombi", "defeat the zombie"));
           // Setelah dialog selesai, zombie berikutnya muncul di depan pemain.
           this.spawnNextZombie();
         };
@@ -2950,12 +4817,28 @@ export default class OutdoorScene extends Phaser.Scene {
 
   // Zombie menyerang pemain: HP berkurang, pemain berkedip merah sebentar.
   private damagePlayer(amount: number): void {
-    if (this.dying) return;
+    if (
+      this.dying ||
+      this.isPlayerHidden() ||
+      this.dialogOpen ||
+      this.f4CutsceneActive
+    ) {
+      return;
+    }
     this.playerHp = Math.max(0, this.playerHp - amount);
     this.player.setTint(0xff8080);
     this.time.delayedCall(150, () => {
       if (this.player.active && !this.dying) this.player.clearTint();
     });
+    // Darah 10% saat melawan 3 bos zombie: F4 baru langsung datang menolong.
+    const squadAlive = this.bossSquad.some(
+      (m) => m.state === "approach" || m.state === "hurt"
+    );
+    if (!this.f4RescueTriggered && squadAlive && this.playerHp <= 10) {
+      this.playerHp = 10;
+      this.startF4Rescue();
+      return;
+    }
     if (this.playerHp <= 0) this.startPlayerDeath();
   }
 
@@ -2972,8 +4855,11 @@ export default class OutdoorScene extends Phaser.Scene {
       this.player.setFlipX(this.facingLeft);
       this.player.play("sword-death", true);
     }
-    // Zombie berhenti dulu selama pemain jatuh.
+    // Zombie, bos, dan zombi kecil berhenti dulu selama pemain jatuh.
     if (this.zombie) this.zombie.attackUntil = this.time.now + 5000;
+    if (this.boss) this.boss.attackUntil = this.time.now + 5000;
+    for (const m of this.bossMinions) m.attackUntil = this.time.now + 5000;
+    for (const m of this.bossSquad) m.attackUntil = this.time.now + 5000;
     this.time.delayedCall(1500, () => {
       if (!this.scene.isActive()) return;
       this.cameras.main.fadeOut(260, 0, 0, 0);
@@ -2991,7 +4877,8 @@ export default class OutdoorScene extends Phaser.Scene {
   // zombie muncul lagi dari kanan dan diam dulu (aman, tidak langsung
   // menyerang).
   private resetFight(): void {
-    const startX = this.fightStartX ?? this.place.startX;
+    const startX =
+      this.bossFightStartX ?? this.fightStartX ?? this.place.startX;
     this.player.x = Phaser.Math.Clamp(
       startX,
       PLAYER_FRAME_W / 2 + 6,
@@ -3005,7 +4892,16 @@ export default class OutdoorScene extends Phaser.Scene {
     this.dying = false;
     this.facingLeft = false;
     this.swingStartAt = -1;
+    if (this.isPlayerHidden()) this.exitLocker();
     this.removeZombie();
+    this.removeBossMinions();
+    this.clearBossSquad();
+    this.bossWaveTriggered = false;
+    this.bossIntroPanning = false;
+    this.resetBoss();
+    // Kalau pemain mati saat melawan 3 bos (bos pertama sudah habis),
+    // bos pertama muncul lagi dari awal.
+    if (!this.boss && !hasBossDefeated()) this.spawnBoss();
     if (this.swordSheetActive()) {
       this.enableSwordMode();
     } else {
@@ -3141,9 +5037,13 @@ export default class OutdoorScene extends Phaser.Scene {
     if (this.dialogOpen || this.time.now < this.interactBlockedUntil) return;
     const start = startId ?? this.defaultChatStart();
     this.dialogOpen = true;
+    this.hpDisplay?.setVisible(false);
     this.pendingNewsTalk = start === "news0";
+    this.lockerPrompt?.setVisible(false);
     this.player.stop();
-    this.player.setTexture(this.playerSheet, 0);
+    if (this.textures.exists(this.playerSheet)) {
+      this.player.setTexture(this.playerSheet, 0);
+    }
     this.friendPrompt?.setVisible(false);
     this.showChatNode(start);
   }
@@ -3644,6 +5544,7 @@ export default class OutdoorScene extends Phaser.Scene {
     this.dialogChoiceRows = [];
     this.dialogChoiceCursor = undefined;
     this.dialogOpen = false;
+    this.hpDisplay?.setVisible(true);
     // Peringatan skip ikut ditutup bersama dialognya.
     this.closeSkipConfirm();
     // Lanjutan cerita F4 (mis. memunculkan pedang). Diambil dulu supaya
@@ -3670,6 +5571,9 @@ export default class OutdoorScene extends Phaser.Scene {
   // Kertas ditaruh di depth 7, di depan pemain (depth 6): pemain selalu
   // lewat di depan kertas, tidak pernah di belakangnya.
   private maybeSpawnPaper(): void {
+    // Simpanan pertama ("malam meteor") sekarang otomatis dibuat di intro,
+    // jadi kertas simpan pertama di depan bis tidak muncul lagi.
+    if (hasStoryStarted()) return;
     if (this.paper || !this.place.bus || this.place.bus.locked) return;
     if (!isPlayerMode()) return;
     if (!hasFathirTripAccepted() || hasPaperUsed()) return;
@@ -3841,6 +5745,8 @@ export default class OutdoorScene extends Phaser.Scene {
     // sudah dipegang selalu ikut tangan FTRMAN.
     this.updateObjectiveLayout();
     this.updateHudLayout();
+    this.updateF4ButtonLayout();
+    this.updateEndNoticeLayout();
     this.updateSwordPose();
 
     // --- Pemain sedang jatuh (HP habis): tunggu animasi mati selesai ---
@@ -3869,12 +5775,36 @@ export default class OutdoorScene extends Phaser.Scene {
       return;
     }
 
+    // --- Kamera sedang geser ke bos sebelum dialog bos ---
+    if (this.bossIntroPanning) {
+      this.attackQueued = false;
+      return;
+    }
+
     // --- Dialog terbuka: pemain berhenti, input untuk dialog saja ---
     if (this.dialogOpen) {
       this.attackQueued = false;
       this.updateChat();
       return;
     }
+
+    // --- Adegan F4 (dialog, terbang, mendarat, atau panggilan E): semua diam ---
+    if (this.f4CutsceneActive) {
+      this.attackQueued = false;
+      return;
+    }
+
+    // --- Tombol [E] memanggil F4 setelah tombolnya terbuka ---
+    if (
+      this.f4SummonUnlocked &&
+      (this.f4SummonQueued ||
+        (this.keyE && Phaser.Input.Keyboard.JustDown(this.keyE)))
+    ) {
+      this.f4SummonQueued = false;
+      this.triggerF4Summon();
+      return;
+    }
+    this.f4SummonQueued = false;
 
     // --- Menu bis sedang terbuka: pemain berhenti, input untuk menu saja ---
     if (this.menuOpen) {
@@ -3883,9 +5813,31 @@ export default class OutdoorScene extends Phaser.Scene {
       return;
     }
 
+    // --- Sedang bersembunyi di loker: zombie tidak sadar, F untuk keluar ---
+    if (this.isPlayerHidden()) {
+      this.attackQueued = false;
+      this.updateZombie(delta);
+      this.updateBoss(delta);
+      this.updateBossSquad(delta);
+      this.updateBossMinions(delta);
+      this.updateLockerPrompt();
+      if (
+        Phaser.Input.Keyboard.JustDown(this.keyF) ||
+        touchInput.interactPressed
+      ) {
+        touchInput.interactPressed = false;
+        this.exitLocker();
+      }
+      return;
+    }
+
     // --- Zombie + ayunan pedang ---
     this.updateSwing();
     this.updateZombie(delta);
+    this.updateBoss(delta);
+    this.updateBossSquad(delta);
+    this.updateBossMinions(delta);
+    this.updateLockerPrompt();
 
     // Klik kiri = serang. Hanya jalan kalau pedang dipegang.
     if (this.attackQueued) {
@@ -3917,15 +5869,27 @@ export default class OutdoorScene extends Phaser.Scene {
       // Mentok di tepi = tidak benar-benar jalan, jadi jangan pakai animasi lari.
       if (stepped) {
         if (this.swordSheetActive()) {
-          // Jalan/lari sambil memegang pedang (lembar gambar berpedang).
-          const animKey = running ? "sword-run" : "sword-walk";
-          this.playerSheet = animKey;
-          this.player.setFlipX(this.facingLeft);
-          if (
-            this.player.anims.currentAnim?.key !== animKey ||
-            !this.player.anims.isPlaying
-          ) {
-            this.player.play(animKey, true);
+          if (this.swingStartAt >= 0 && this.anims.exists("sword-attack")) {
+            // Sedang menebas sambil jalan: animasi mengayun pedang tetap
+            // diputar, jangan diganti animasi jalan/lari.
+            this.playerSheet = SWORD_KEY;
+            this.player.setFlipX(this.facingLeft);
+            if (!this.player.anims.isPlaying) {
+              this.player.play("sword-attack", true);
+            }
+          } else {
+            // Jalan/lari sambil memegang pedang (lembar gambar berpedang).
+            const animKey = running ? "sword-run" : "sword-walk";
+            // Simpan nama tekstur (bukan nama animasi): openChat memakai
+            // playerSheet untuk setTexture, jadi harus tekstur yang ada.
+            this.playerSheet = running ? SWORD_RUN_KEY : SWORD_WALK_KEY;
+            this.player.setFlipX(this.facingLeft);
+            if (
+              this.player.anims.currentAnim?.key !== animKey ||
+              !this.player.anims.isPlaying
+            ) {
+              this.player.play(animKey, true);
+            }
           }
           this.player.anims.timeScale = 1;
         } else {
@@ -4041,8 +6005,14 @@ export default class OutdoorScene extends Phaser.Scene {
     // Kalau ada bis yang bisa dinaiki, petunjuk kiri diganti petunjuk bis.
     // Bis terkunci (Malang) tidak punya petunjuk, jadi tulisan tepi kiri tetap ada.
     const busOwnsLeftEdge = !!bus && !bus.locked;
+    const nearEnd = this.nearCaveEnd();
     this.leftPrompt.setVisible(nearLeft && !busOwnsLeftEdge);
-    this.rightPrompt.setVisible(nearRight);
+    this.rightPrompt.setVisible(nearRight && !nearEnd);
+    if (this.endPrompt) {
+      const canContinue = nearEnd && hasBossDefeated();
+      this.endPrompt.setVisible(canContinue);
+      if (canContinue) this.endPrompt.y = this.groundY - 140 + this.bob();
+    }
     if (nearLeft && !busOwnsLeftEdge)
       this.leftPrompt.y = this.groundY - 130 + this.bob();
     if (nearRight) this.rightPrompt.y = this.groundY - 130 + this.bob();
@@ -4076,6 +6046,17 @@ export default class OutdoorScene extends Phaser.Scene {
       }
       if (nearPaper2) {
         this.openSavePaper2();
+        return;
+      }
+      // Dekat loker: F = masuk loker (lebih dulu dari tebas pedang).
+      const hiddenIndex = this.place.emptyBg ? this.nearestLockerIndex() : -1;
+      if (hiddenIndex >= 0) {
+        this.enterLocker(hiddenIndex);
+        return;
+      }
+      // Ujung gua: "lanjutkan?" hanya bisa dipakai setelah bos kalah.
+      if (nearEnd && hasBossDefeated()) {
+        this.goToLab();
         return;
       }
       // Pedang dipegang: F = tebas pedang (kapan saja).
@@ -4130,7 +6111,7 @@ export default class OutdoorScene extends Phaser.Scene {
     // Rute cerita cuma muncul setelah pemain menjawab "ayo!" ke ajakan
     // Fathir. Kalau pemain menolak, rute ini belum ada di menu bis.
     this.menuOptions = [
-      ...(hasFathirTripAccepted()
+      ...(hasFathirTripAccepted() && !hasLabCutsceneDone()
         ? [...bus.options, ...(bus.storyOptions ?? [])]
         : bus.options),
       { label: t("tidak jadi", "cancel"), cancel: true },

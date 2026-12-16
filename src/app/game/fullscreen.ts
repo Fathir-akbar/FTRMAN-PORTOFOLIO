@@ -1,0 +1,60 @@
+// Bantuan Fullscreen API untuk mode game. Browser HP (mis. iOS Safari) yang
+// tidak mendukung fullscreen untuk elemen halaman akan mengembalikan false,
+// jadi tombol fullscreen tidak ditampilkan di sana.
+
+type FullscreenDocument = Document & {
+  webkitFullscreenEnabled?: boolean;
+  webkitFullscreenElement?: Element | null;
+  webkitExitFullscreen?: () => Promise<void> | void;
+};
+
+type FullscreenElement = HTMLElement & {
+  webkitRequestFullscreen?: () => Promise<void> | void;
+};
+
+export function canUseFullscreen(): boolean {
+  if (typeof document === "undefined") return false;
+  const d = document as FullscreenDocument;
+  const enabled = d.fullscreenEnabled ?? d.webkitFullscreenEnabled;
+  if (enabled === false) return false;
+  const el = document.documentElement as FullscreenElement;
+  return (
+    typeof el.requestFullscreen === "function" ||
+    typeof el.webkitRequestFullscreen === "function"
+  );
+}
+
+export function isFullscreenActive(): boolean {
+  if (typeof document === "undefined") return false;
+  const d = document as FullscreenDocument;
+  return !!(d.fullscreenElement || d.webkitFullscreenElement);
+}
+
+export function requestAppFullscreen(): void {
+  if (typeof document === "undefined" || !canUseFullscreen()) return;
+  if (isFullscreenActive()) return;
+  const el = document.documentElement as FullscreenElement;
+  try {
+    if (typeof el.requestFullscreen === "function") {
+      void el.requestFullscreen().catch(() => {});
+    } else if (typeof el.webkitRequestFullscreen === "function") {
+      void Promise.resolve(el.webkitRequestFullscreen()).catch(() => {});
+    }
+  } catch {
+    // Browser menolak fullscreen (bukan aksi user / kebijakan izin).
+  }
+}
+
+export function exitAppFullscreen(): void {
+  if (typeof document === "undefined" || !isFullscreenActive()) return;
+  const d = document as FullscreenDocument;
+  try {
+    if (typeof d.exitFullscreen === "function") {
+      void d.exitFullscreen().catch(() => {});
+    } else if (typeof d.webkitExitFullscreen === "function") {
+      void Promise.resolve(d.webkitExitFullscreen()).catch(() => {});
+    }
+  } catch {
+    // Abaikan: fullscreen mungkin sudah keluar duluan.
+  }
+}

@@ -26,11 +26,12 @@ import OutdoorScene, {
   drawChatBubble,
 } from "./OutdoorScene";
 import MalangStoryScene from "./MalangScene";
+import LabScene from "./LabScene";
 import MalamStoryScene from "./MalamScene";
 import CityScene from "./CityScene";
 import SchoolScene from "./SchoolScene";
 import LorongScene from "./LorongScene";
-import { hasWalkTalked, markMeteorNewsSeen } from "./progress";
+import { hasStoryStarted, hasWalkTalked, markMeteorNewsSeen } from "./progress";
 import { touchInput } from "./touchInput";
 import { isPlayerMode } from "./saveData";
 import { subscribeLang, t } from "../lang";
@@ -939,8 +940,17 @@ export default class FtrmanRoomScene extends Phaser.Scene {
         x: DOOR_X,
         radius: 34,
         hintY: 62,
-        hint: makeHint(DOOR_X, 62),
-        action: () => this.goToHouse(),
+        // Saat dekat pintu muncul tulisan (story).
+        hint: makeLabelHint(DOOR_X, 62, "(story)", "(story)"),
+        action: () => {
+          // Game baru: minta konfirmasi dulu, lalu disclaimer + intro.
+          // Simpanan yang sudah ada langsung masuk cerita seperti biasa.
+          if (!hasStoryStarted()) {
+            this.game.events.emit("ftrman:confirm-story");
+          } else {
+            this.goToHouse();
+          }
+        },
       });
     }
 
@@ -957,8 +967,11 @@ export default class FtrmanRoomScene extends Phaser.Scene {
 
     // Popup TV ditutup dari React -> munculkan sub di bawah karakter.
     this.game.events.on("ftrman:tv-closed", this.showTvSubtitle, this);
+    // Setelah disclaimer + intro selesai, React menyuruh masuk cerita.
+    this.game.events.on("ftrman:story-start", this.goToHouse, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.game.events.off("ftrman:tv-closed", this.showTvSubtitle, this);
+      this.game.events.off("ftrman:story-start", this.goToHouse, this);
     });
 
     // --- Player side-view ---
@@ -1459,6 +1472,7 @@ export const createFtrmanRoomGame = (
     new OutdoorScene(TEMPAT_KOSONG_PLACE),
     MalangStoryScene,
     MalamStoryScene,
+    LabScene,
     CityScene,
     SchoolScene,
     LorongScene,

@@ -116,6 +116,47 @@ export const markExtraZombieDefeated = () => {
   extraZombiesDefeated += 1;
 };
 
+// Bos zombie di ujung kanan gua sudah dikalahkan?
+let bossDefeated = false;
+
+export const hasBossDefeated = () => bossDefeated;
+
+export const markBossDefeated = () => {
+  bossDefeated = true;
+};
+
+// Cerita sudah dimulai (disclaimer + intro sudah lewat)? New game = false,
+// simpanan lama yang belum punya field ini dianggap sudah mulai cerita.
+let storyStarted = false;
+
+export const hasStoryStarted = () => storyStarted;
+
+export const markStoryStarted = () => {
+  storyStarted = true;
+};
+
+// Cutscene lab (bersambung) sudah ditonton? Setelah ini elemen cerita awal
+// di map rumah (Fathir NPC, rute bis story, dialog jalan-jalan) disembunyikan
+// sementara supaya pemain tidak mengulang. Disimpan supaya tetap konsisten
+// setelah game dimuat ulang.
+let labCutsceneDone = false;
+
+export const hasLabCutsceneDone = () => labCutsceneDone;
+
+export const markLabCutsceneDone = () => {
+  labCutsceneDone = true;
+};
+
+// F4 sudah membuka diri sebagai bantuan (datang saat bos zombie) dan tombol
+// panggil F4 sudah muncul? Disimpan supaya tombol tetap ada setelah dimuat.
+let f4HelperUnlocked = false;
+
+export const hasF4HelperUnlocked = () => f4HelperUnlocked;
+
+export const markF4HelperUnlocked = () => {
+  f4HelperUnlocked = true;
+};
+
 // ===== Snapshot untuk Save Game =====
 // Semua flag cerita di atas dibungkus jadi satu bentuk polos supaya bisa
 // disimpan ke localStorage (lihat saveData.ts), lalu dipasang lagi saat
@@ -133,6 +174,10 @@ export type ProgressSnapshot = {
   zombieDefeated: boolean;
   zombie2Defeated: boolean;
   extraZombiesDefeated: number;
+  bossDefeated: boolean;
+  f4HelperUnlocked: boolean;
+  labCutsceneDone: boolean;
+  storyStarted: boolean;
 };
 
 export const freshProgress = (): ProgressSnapshot => ({
@@ -147,6 +192,10 @@ export const freshProgress = (): ProgressSnapshot => ({
   zombieDefeated: false,
   zombie2Defeated: false,
   extraZombiesDefeated: 0,
+  bossDefeated: false,
+  f4HelperUnlocked: false,
+  labCutsceneDone: false,
+  storyStarted: false,
 });
 
 export const snapshotProgress = (): ProgressSnapshot => ({
@@ -161,6 +210,10 @@ export const snapshotProgress = (): ProgressSnapshot => ({
   zombieDefeated,
   zombie2Defeated,
   extraZombiesDefeated,
+  bossDefeated,
+  f4HelperUnlocked,
+  labCutsceneDone,
+  storyStarted,
 });
 
 // Pasang simpanan ke flag yang sedang berjalan. Game baru selalu mulai
@@ -177,6 +230,11 @@ export const applyProgress = (snap: ProgressSnapshot) => {
   zombieDefeated = !!snap.zombieDefeated;
   zombie2Defeated = !!snap.zombie2Defeated;
   extraZombiesDefeated = Number(snap.extraZombiesDefeated) || 0;
+  bossDefeated = !!snap.bossDefeated;
+  f4HelperUnlocked = !!snap.f4HelperUnlocked;
+  labCutsceneDone = !!snap.labCutsceneDone;
+  // Simpanan lama (tanpa field ini) sudah pernah masuk cerita.
+  storyStarted = snap.storyStarted ?? true;
 };
 
 // Kertas save sudah dipakai sekali di sesi ini? Dipakai scene luar supaya
