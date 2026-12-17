@@ -840,7 +840,8 @@ export default class FtrmanRoomScene extends Phaser.Scene {
       x: number,
       y: number,
       idText: string,
-      enText: string
+      enText: string,
+      badgeBelow = false
     ) => {
       const label = this.add
         .text(0, 0, t(idText, enText), {
@@ -856,15 +857,20 @@ export default class FtrmanRoomScene extends Phaser.Scene {
       // Tulisan tetap halus walau game memakai mode pixelArt.
       label.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
       const badge = this.add
-        .text(label.width / 2 + 4, 0, "F", {
-          fontFamily: "monospace",
-          fontSize: "8px",
-          fontStyle: "bold",
-          color: "#ffa52d",
-          stroke: "#000000",
-          strokeThickness: 2,
-        })
-        .setOrigin(0, 0.5)
+        .text(
+          badgeBelow ? 0 : label.width / 2 + 4,
+          badgeBelow ? label.height / 2 + 4 : 0,
+          "F",
+          {
+            fontFamily: "monospace",
+            fontSize: "8px",
+            fontStyle: "bold",
+            color: "#ffa52d",
+            stroke: "#000000",
+            strokeThickness: 2,
+          }
+        )
+        .setOrigin(badgeBelow ? 0.5 : 0, 0.5)
         .setResolution(4);
       badge.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
       const hint = this.add
@@ -875,7 +881,11 @@ export default class FtrmanRoomScene extends Phaser.Scene {
       const unsub = subscribeLang(() => {
         if (!label.active) return;
         label.setText(t(idText, enText));
-        badge.x = label.width / 2 + 4;
+        if (badgeBelow) {
+          badge.y = label.height / 2 + 4;
+        } else {
+          badge.x = label.width / 2 + 4;
+        }
       });
       this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => unsub());
       return hint;
@@ -940,13 +950,15 @@ export default class FtrmanRoomScene extends Phaser.Scene {
         x: DOOR_X,
         radius: 34,
         hintY: 62,
-        // Saat dekat pintu muncul tulisan: sebelum cerita dimulai "(story)",
+        // Saat dekat pintu muncul tulisan: sebelum cerita dimulai "story(demo)",
         // setelah masuk cerita "keluar" (keluar ke luar rumah).
+        // Badge "F" ditaruh di bawah tulisan.
         hint: makeLabelHint(
           DOOR_X,
           62,
-          hasStoryStarted() ? "keluar" : "(story)",
-          hasStoryStarted() ? "exit" : "(story)"
+          hasStoryStarted() ? "keluar" : "story(demo)",
+          hasStoryStarted() ? "exit" : "story(demo)",
+          true
         ),
         action: () => {
           // Game baru: minta konfirmasi dulu, lalu disclaimer + intro.
