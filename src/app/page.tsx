@@ -192,7 +192,7 @@ export default function Home() {
         </Reveal>
       </section>
       <Contact />
-      <Rating darkMode={darkMode} />
+      <Rating darkMode={darkMode} hidden={gameOpen} />
       <Footer />
       <BackToTop darkMode={darkMode} />
       {gameOpen && <GameOverlay onClose={() => setGameOpen(false)} />}

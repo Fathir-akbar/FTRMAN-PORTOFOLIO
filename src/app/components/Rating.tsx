@@ -26,7 +26,13 @@ type DropStar = {
 
 const STAR_HALF = 24;
 
-export default function Rating({ darkMode = true }: { darkMode?: boolean }) {
+export default function Rating({
+  darkMode = true,
+  hidden = false,
+}: {
+  darkMode?: boolean;
+  hidden?: boolean;
+}) {
   const lang = useLang();
   const isDark = darkMode;
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -408,7 +414,7 @@ export default function Rating({ darkMode = true }: { darkMode?: boolean }) {
         </div>
       </Reveal>
 
-      {drops
+      {drops && !hidden
         ? createPortal(
             <div className="pointer-events-none fixed inset-0 z-[70]">
           {drops.map((drop, index) => {
