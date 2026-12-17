@@ -5,6 +5,7 @@ import { useRef } from "react";
 import { siWhatsapp } from "simple-icons";
 import Particles from "./Particles";
 import Reveal from "./Reveal";
+import TechText from "./TechText";
 import { tt, useLang } from "../lang";
 
 export default function Contact() {
@@ -32,9 +33,18 @@ export default function Contact() {
         </div>
       </div>
       <Reveal>
-        <h2 className="mx-auto mb-4 max-w-2xl text-3xl font-bold text-white md:text-4xl">
-          CONTACT ME!
-        </h2>
+        <div className="mx-auto mb-4 h-24 w-full max-w-2xl md:h-28">
+          <TechText
+            text="CONTACT ME!"
+            color="#ffffff"
+            accentColor="#ffa52d"
+            fontSize={150}
+            fontWeight={700}
+            reveal="letter"
+            sweep
+            className="h-full w-full"
+          />
+        </div>
         <p className="mx-auto mb-8 max-w-xl text-white/70">
           {tt(lang, "Kami percaya bahwa setiap proyek adalah peluang untuk tumbuh bersama. Mari bekerja sama dan wujudkan ide Anda menjadi kenyataan!", "We believe every project is a chance to grow together. Let's work together and turn your idea into reality!")}
         </p>
@@ -66,7 +76,7 @@ export default function Contact() {
             >
               <path d={siWhatsapp.path} />
             </svg>
-            WhatsApp 0857-1953-4353 ↗
+            WhatsApp ↗
           </a>
         </div>
       </Reveal>
