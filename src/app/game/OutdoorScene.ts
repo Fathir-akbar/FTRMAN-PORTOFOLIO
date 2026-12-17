@@ -785,6 +785,7 @@ const FATHIR_CHAT: Record<string, ChatNode> = {
     speaker: "kamu",
     text: "hi",
     textEn: "hi",
+    next: "walk2",
   },
   walk1: {
     speaker: "fathir",
@@ -5066,8 +5067,9 @@ export default class OutdoorScene extends Phaser.Scene {
       this.closeChat();
       return;
     }
-    // Pilihan "mau jalan jalan" sudah diambil -> berita TV kamar menyala.
-    if (id === "walk0" || id === "walk0b") markWalkTalked();
+    // Pilihan "mau jalan jalan" / "mau melihat website kamu" sudah diambil
+    // -> berita TV kamar menyala.
+    if (id === "walk0" || id === "walk0b" || id === "web2") markWalkTalked();
     // Pemain memilih "ayo!": rute bis ke malang terbuka setelah ini.
     if (id === "newsAyo0" || id === "busAyo0") markFathirTripAccepted();
     this.dialogNodeId = id;

@@ -6,6 +6,7 @@ import GameOverlay from "./components/GameOverlay";
 import { requestAppFullscreen } from "./game/fullscreen";
 import BackToTop from "./components/BackToTop";
 import Contact from "./components/Contact";
+import Rating from "./components/Rating";
 import Footer from "./components/Footer";
 import Navbar from "./components/Navbar";
 import Preloader from "./components/Preloader";
@@ -191,6 +192,7 @@ export default function Home() {
         </Reveal>
       </section>
       <Contact />
+      <Rating darkMode={darkMode} />
       <Footer />
       <BackToTop darkMode={darkMode} />
       {gameOpen && <GameOverlay onClose={() => setGameOpen(false)} />}

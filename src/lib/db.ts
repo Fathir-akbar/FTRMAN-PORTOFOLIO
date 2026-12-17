@@ -33,3 +33,24 @@ export function ensureGallerySchema(): Promise<void> {
   }
   return schemaReady;
 }
+
+let ratingSchemaReady: Promise<void> | null = null;
+
+export function ensureRatingSchema(): Promise<void> {
+  if (!ratingSchemaReady) {
+    ratingSchemaReady = (async () => {
+      const sql = getSql();
+      await sql`
+        CREATE TABLE IF NOT EXISTS ratings (
+          id SERIAL PRIMARY KEY,
+          stars INTEGER NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+      `;
+    })().catch((error) => {
+      ratingSchemaReady = null;
+      throw error;
+    });
+  }
+  return ratingSchemaReady;
+}

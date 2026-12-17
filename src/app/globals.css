@@ -2491,3 +2491,44 @@ body {
 }
 .game-save-paper-old li button:hover { background: #fff3d1; }
 .game-save-paper-hint { font-family: monospace; font-size: 0.58rem; letter-spacing: 0.14em; color: #a39d88; text-align: center; margin: 1.3rem 0 0; }
+
+@keyframes star-scatter {
+  0% { transform: translate(0, 0) rotate(0deg) scale(1); }
+  30% { transform: translate(var(--dx), var(--dy)) rotate(var(--rot)) scale(1.2); }
+  58% { transform: translate(calc(var(--dx) * 0.3), calc(var(--dy) * 0.3)) rotate(calc(var(--rot) * 0.35)) scale(0.92); }
+  78% { transform: translate(calc(var(--dx) * -0.08), calc(var(--dy) * -0.08)) rotate(calc(var(--rot) * -0.1)) scale(1.06); }
+  100% { transform: translate(0, 0) rotate(0deg) scale(1); }
+}
+.star-scatter {
+  animation: star-scatter 1.6s cubic-bezier(0.22, 0.9, 0.36, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .star-scatter { animation: none; }
+}
+
+.glyph-reel {
+  display: inline-block;
+  white-space: pre;
+  will-change: transform;
+}
+@keyframes glyph-spin {
+  0% { transform: translateY(-0.12em); opacity: 0.65; }
+  50% { transform: translateY(0.12em); opacity: 0.95; }
+  100% { transform: translateY(-0.12em); opacity: 0.65; }
+}
+@keyframes glyph-lock {
+  0% { transform: translateY(0.4em) scaleY(1.12); opacity: 0.2; color: var(--gl-accent); }
+  45% { transform: translateY(-0.14em) scaleY(0.94); opacity: 1; color: var(--gl-accent); }
+  70% { transform: translateY(0.04em); color: var(--gl-accent); }
+  100% { transform: translateY(0); color: var(--gl-ink); }
+}
+.glyph-reel-spin {
+  animation: glyph-spin 0.18s linear infinite;
+  filter: blur(0.6px);
+}
+.glyph-reel-lock {
+  animation: glyph-lock 0.5s cubic-bezier(0.22, 0.9, 0.36, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .glyph-reel-spin, .glyph-reel-lock { animation: none; filter: none; }
+}

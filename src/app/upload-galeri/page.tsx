@@ -11,6 +11,7 @@ import {
   type GalleryProject,
 } from "../gallery-store";
 import { tt, useLang } from "../lang";
+import { loadRating } from "../rating-store";
 
 const MAX_PHOTO_BYTES = 1_500_000;
 
@@ -27,6 +28,9 @@ export default function UploadGaleriPage() {
   const [busy, setBusy] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [uploads, setUploads] = useState<GalleryProject[]>([]);
+  const [ratingAvg, setRatingAvg] = useState(0);
+  const [ratingCount, setRatingCount] = useState(0);
+  const [tab, setTab] = useState<"upload" | "rating">("upload");
 
   const refresh = useCallback(async () => {
     setUploads(await loadUploadedProjects());
@@ -34,6 +38,10 @@ export default function UploadGaleriPage() {
 
   useEffect(() => {
     void refresh();
+    void loadRating().then((r) => {
+      setRatingAvg(r.average);
+      setRatingCount(r.count);
+    });
   }, [refresh]);
 
   const onPhotoChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -165,8 +173,59 @@ export default function UploadGaleriPage() {
 
   return (
     <main className="min-h-screen bg-[#101014] px-4 py-10 text-[#f4f5ef]">
-      <div className="mx-auto w-full max-w-xl">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="mx-auto flex w-full max-w-4xl gap-6">
+        <aside className="hidden w-44 shrink-0 sm:block">
+          <nav className="sticky top-10 flex flex-col gap-2 rounded-2xl bg-[#1d1d24] p-3">
+            <button
+              type="button"
+              onClick={() => setTab("upload")}
+              className={`rounded-lg px-3 py-2 text-left text-sm font-bold transition-colors ${
+                tab === "upload"
+                  ? "bg-[#ffa52d] text-[#141318]"
+                  : "text-[#b9bcb5] hover:bg-[#2a2a33]"
+              }`}
+            >
+              {tt(lang, "Upload", "Upload")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("rating")}
+              className={`rounded-lg px-3 py-2 text-left text-sm font-bold transition-colors ${
+                tab === "rating"
+                  ? "bg-[#ffa52d] text-[#141318]"
+                  : "text-[#b9bcb5] hover:bg-[#2a2a33]"
+              }`}
+            >
+              {tt(lang, "Rating", "Rating")}
+            </button>
+          </nav>
+        </aside>
+        <div className="min-w-0 flex-1">
+          <div className="mb-4 flex gap-2 sm:hidden">
+            <button
+              type="button"
+              onClick={() => setTab("upload")}
+              className={`flex-1 rounded-lg px-3 py-2 text-sm font-bold transition-colors ${
+                tab === "upload"
+                  ? "bg-[#ffa52d] text-[#141318]"
+                  : "bg-[#1d1d24] text-[#b9bcb5]"
+              }`}
+            >
+              {tt(lang, "Upload", "Upload")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("rating")}
+              className={`flex-1 rounded-lg px-3 py-2 text-sm font-bold transition-colors ${
+                tab === "rating"
+                  ? "bg-[#ffa52d] text-[#141318]"
+                  : "bg-[#1d1d24] text-[#b9bcb5]"
+              }`}
+            >
+              {tt(lang, "Rating", "Rating")}
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
           <Link href="/" className="text-sm text-[#ffa52d] underline">
             {tt(lang, "← Kembali ke beranda", "← Back to home")}
           </Link>
@@ -178,7 +237,9 @@ export default function UploadGaleriPage() {
             {tt(lang, "Keluar (logout)", "Sign out")}
           </button>
         </div>
-        <h1 className="mt-4 text-3xl font-bold">{tt(lang, "Upload Projek Galeri Web", "Upload a Galeri Web Project")}</h1>
+        {tab === "upload" ? (
+          <>
+            <h1 className="mt-4 text-3xl font-bold">{tt(lang, "Upload Projek Galeri Web", "Upload a Galeri Web Project")}</h1>
         <p className="mt-2 text-sm text-[#b9bcb5]">
           {tt(lang, "Isi foto, nama projek, deskripsi singkat, dan URL projek. Projek yang disimpan tersimpan di database bersama, jadi langsung bisa dilihat semua orang di Galeri Web di dalam game. URL dipakai tombol Buka web di galeri supaya web projek bisa dibuka.", "Fill in the photo, project name, short description, and project URL. Saved projects are stored in the shared database, so everyone can see them right away in Galeri Web inside the game. The URL is used by the Open web button in the gallery so the project website can be opened.")}
         </p>
@@ -346,6 +407,27 @@ export default function UploadGaleriPage() {
             </ul>
           </section>
         ) : null}
+          </>
+        ) : null}
+        {tab === "rating" ? (
+          <section className="mt-4 rounded-2xl bg-[#1d1d24] p-5">
+            <h1 className="text-3xl font-bold">{tt(lang, "Rating Web", "Website Rating")}</h1>
+            <p className="mt-2 text-sm text-[#b9bcb5]">
+              {tt(lang, "Hasil rating dari pengunjung website.", "Rating results from website visitors.")}
+            </p>
+            <div className="mt-3 flex items-center gap-2">
+              <span className="text-2xl text-[#ffa52d]">★</span>
+              <span className="text-lg font-bold">
+                {ratingCount > 0 ? ratingAvg.toFixed(1) : "-"}
+              </span>
+              <span className="text-sm text-[#9aa0aa]">/ 5</span>
+              <span className="ml-2 text-sm text-[#9aa0aa]">
+                ({ratingCount} {tt(lang, "rating", "ratings")})
+              </span>
+            </div>
+          </section>
+        ) : null}
+        </div>
       </div>
     </main>
   );
