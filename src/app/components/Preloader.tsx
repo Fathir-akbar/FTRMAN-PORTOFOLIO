@@ -9,8 +9,8 @@ import { t } from "../lang";
 // 2. Loading web beres -> Fase "intro": opening-website.mp4 full-screen
 //    (diputar 1x).
 // 3. Vid intro habis -> Fase "enter": gambar ftrmanvol1.png full-screen +
-//    tulisan "Press Enter or Space to Enter" di bawah layar; klik/tap,
-//    tombol Enter, atau tombol Spasi untuk masuk.
+//    tulisan "Slide Up to Open" di bawah layar; geser ke atas (mouse/touch),
+//    atau tekan Enter/Spasi untuk masuk dengan animasi slide-up.
 const CORNER_VIDEO = "/video/loading.mp4"; // video kecil pojok saat loading
 const INTRO_VIDEO = "/video/opening-website.mp4"; // intro full-screen setelah loading
 const ENTER_IMAGE = "/images/ftrmanvol1.png"; // gambar gate masuk
@@ -68,15 +68,16 @@ const MIN_LOAD_MS = 1800;
 // Jeda setelah semua siap sebelum mulai video intro
 const HOLD_MS = 400;
 
-// Durasi fade-out preloader saat masuk (harus sinkron dgn CSS 0.55s)
-const LEAVE_MS = 550;
+// Animasi buka: teks memudar dulu, lalu layar intro slide ke atas.
+// Nilai harus sinkron dgn CSS: delay 0.18s + durasi 1s = 1.18s.
+const LEAVE_MS = 1200;
 
 type Phase =
   | "loading" // loading screen lama: corner video + label + garis progres
   | "intro" // opening-website.mp4 full-screen, diputar sekali
   | "enter"; // gambar ftrmanvol1.png + klik untuk masuk
 
-export default function Preloader() {
+export default function Preloader({ onEnter }: { onEnter?: () => void }) {
   const [visible, setVisible] = useState(true);
   const [phase, setPhase] = useState<Phase>("loading");
   const [leaving, setLeaving] = useState(false);
@@ -85,6 +86,8 @@ export default function Preloader() {
 
   const startedAtRef = useRef(0);
   const skippedAtRef = useRef(0); // waktu skip terakhir (anti klik tembus)
+  const rootRef = useRef<HTMLDivElement>(null);
+  const leavingRef = useRef(false); // kunci biar transisi tidak terpicu dua kali
 
   // Skip: langsung lompat ke gate masuk (gambar + klik).
   // Tombolnya cuma tampil di fase intro (video opening).
@@ -209,21 +212,86 @@ export default function Preloader() {
     return () => window.clearTimeout(t);
   }, [phase, videosReady]);
 
-  // Masuk ke situs: fade-out preloader lalu unmount. Gate-nya murni
-  // klik/tap di mana pun.
+  // Satu pintu masuk untuk semua input (Enter, Spasi, drag mouse, swipe
+  // sentuh): pasang desktop di bawah intro lalu slide-up.
   const handleEnter = useCallback(() => {
-    if (phase !== "enter" || leaving) return;
+    if (phase !== "enter" || leavingRef.current) return;
     // Klik tombol skip gak boleh langsung ikut masuk.
     if (Date.now() - skippedAtRef.current < 500) return;
+    leavingRef.current = true;
+    if (rootRef.current) {
+      rootRef.current.classList.remove("preloader-dragging");
+      rootRef.current.style.setProperty("--intro-drag", "0px");
+    }
     setLeaving(true);
+    onEnter?.(); // desktop dipasang di belakang intro sebelum layar naik
     window.setTimeout(() => setVisible(false), LEAVE_MS);
-  }, [phase, leaving]);
+  }, [phase, onEnter]);
 
-  // Klik di mana pun saat gambar gate masuk tampil = masuk.
+  // Drag mouse / swipe sentuh ke atas saat fase gambar gate.
   useEffect(() => {
     if (phase !== "enter" || leaving) return undefined;
-    window.addEventListener("pointerdown", handleEnter);
-    return () => window.removeEventListener("pointerdown", handleEnter);
+    let active = false;
+    let pointerId = -1;
+    let startX = 0;
+    let startY = 0;
+    let dragY = 0;
+
+    const threshold = () => Math.max(80, window.innerHeight * 0.12);
+    const setDrag = (y: number) => {
+      dragY = y;
+      const root = rootRef.current;
+      if (!root) return;
+      root.style.setProperty("--intro-drag", `${-y}px`);
+      root.classList.toggle("preloader-dragging", y > 0);
+    };
+    const reset = () => {
+      active = false;
+      pointerId = -1;
+      setDrag(0);
+    };
+
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      active = true;
+      pointerId = event.pointerId;
+      startX = event.clientX;
+      startY = event.clientY;
+    };
+    const onPointerMove = (event: PointerEvent) => {
+      if (!active || event.pointerId !== pointerId) return;
+      const dx = event.clientX - startX;
+      const dy = startY - event.clientY; // positif = ke atas
+      if (dy <= 0) {
+        if (dragY !== 0) setDrag(0);
+        return;
+      }
+      // Geser condong ke samping bukan gestur buka.
+      if (Math.abs(dx) > dy) return;
+      if (dy >= threshold() && dy > Math.abs(dx) * 1.2) {
+        active = false;
+        pointerId = -1;
+        setDrag(0);
+        handleEnter();
+        return;
+      }
+      setDrag(Math.min(dy, threshold() * 0.4));
+    };
+    const onPointerEnd = (event: PointerEvent) => {
+      if (event.pointerId !== pointerId) return;
+      reset();
+    };
+
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerEnd);
+    window.addEventListener("pointercancel", onPointerEnd);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerEnd);
+      window.removeEventListener("pointercancel", onPointerEnd);
+    };
   }, [phase, leaving, handleEnter]);
 
   // Tombol Enter atau Spasi juga masuk dari fase gambar gate.
@@ -231,7 +299,7 @@ export default function Preloader() {
     if (phase !== "enter" || leaving) return undefined;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Enter" && event.key !== " ") return;
-      event.preventDefault();
+      event.preventDefault(); // cegah Space menggulir halaman
       if (event.repeat) return;
       handleEnter();
     };
@@ -263,6 +331,7 @@ export default function Preloader() {
 
   return (
     <div
+      ref={rootRef}
       className={`preloader ${leaving ? "preloader-leaving" : ""}`}
       role="status"
       aria-label="Loading FTRMAN portfolio"
@@ -325,7 +394,21 @@ export default function Preloader() {
             alt="FTRMAN Vol 1"
             draggable={false}
           />
-          <p className="preloader-enter-hint">Press Enter or Space to Enter</p>
+          <div className="preloader-enter-hint">
+            <span className="preloader-enter-hint-text">Slide Up to Open</span>
+            <svg
+              className="preloader-enter-arrow"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" />
+            </svg>
+          </div>
         </>
       )}
 

@@ -17,14 +17,24 @@ export default function RotateGate() {
 
   useEffect(() => {
     const media = window.matchMedia(PORTRAIT_MOBILE_QUERY);
+    // Peringatan putar layar hanya untuk game (butuh landscape). Desktop
+    // FTRMAN OS versi HP tetap bisa dipakai tegak.
     const applyLock = () => {
-      document.documentElement.style.overflow = media.matches ? "hidden" : "";
-      document.body.style.overflow = media.matches ? "hidden" : "";
+      const gameActive = document.documentElement.dataset.game === "1";
+      const lock = media.matches && gameActive;
+      document.documentElement.style.overflow = lock ? "hidden" : "";
+      document.body.style.overflow = lock ? "hidden" : "";
     };
     applyLock();
     media.addEventListener("change", applyLock);
+    const observer = new MutationObserver(applyLock);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-game"],
+    });
     return () => {
       media.removeEventListener("change", applyLock);
+      observer.disconnect();
       document.documentElement.style.overflow = "";
       document.body.style.overflow = "";
     };
