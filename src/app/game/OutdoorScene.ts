@@ -1629,6 +1629,13 @@ export default class OutdoorScene extends Phaser.Scene {
   // F4 sedang terbang memanggil bantuan (dari tombol E).
   private f4SummonBusy = false;
   private f4SummonQueued = false;
+  // Dialog F4 sudah dijadwalkan (setelah simpanan kedua): pemain diam dulu
+  // sampai dialognya muncul.
+  private f4IntroPending = false;
+  // Batas gerak pemain selama tahap "ambil pedang": tidak bisa keliling map
+  // dulu, ke kiri mentok di dekat pedang.
+  private arenaMinX?: number;
+  private arenaMaxX?: number;
   private f4Sprite?: Phaser.GameObjects.Sprite;
   private f4Button?: Phaser.GameObjects.Container;
   private f4CooldownText?: Phaser.GameObjects.Text;
@@ -1889,6 +1896,9 @@ export default class OutdoorScene extends Phaser.Scene {
     this.chapterClosing = false;
     this.wakeUpPlaying = false;
     this.f4IntroScheduled = false;
+    this.f4IntroPending = false;
+    this.arenaMinX = undefined;
+    this.arenaMaxX = undefined;
     this.chatEndAction = undefined;
     this.objective = undefined;
     this.objectiveText = undefined;
@@ -2605,18 +2615,41 @@ export default class OutdoorScene extends Phaser.Scene {
     if (!this.place.emptyBg || this.f4IntroScheduled) return;
     if (this.dialogOpen || hasF4IntroDone()) return;
     this.f4IntroScheduled = true;
+    // Pemain tidak bisa jalan dulu sampai dialog F4 muncul.
+    this.f4IntroPending = true;
+    this.attackQueued = false;
+    this.player.stop();
+    this.player.anims.timeScale = 1;
+    if (this.swordSheetActive()) {
+      this.playerSheet = SWORD_KEY;
+      this.player.setTexture(SWORD_KEY, 0);
+    } else {
+      this.playerSheet = this.facingLeft
+        ? PLAYER_KEY_WALK_LEFT
+        : PLAYER_KEY_WALK_RIGHT;
+      this.player.setTexture(this.playerSheet, 0);
+    }
     this.time.delayedCall(delay, () => {
       this.f4IntroScheduled = false;
-      if (!this.scene.isActive() || this.dialogOpen || hasF4IntroDone()) return;
+      if (!this.scene.isActive() || this.dialogOpen || hasF4IntroDone()) {
+        this.f4IntroPending = false;
+        return;
+      }
       this.startF4Intro();
     });
   }
 
   private startF4Intro(): void {
-    if (this.dialogOpen || !this.place.emptyBg) return;
+    if (this.dialogOpen || !this.place.emptyBg) {
+      this.f4IntroPending = false;
+      return;
+    }
     this.player.stop();
     this.player.setTexture(this.playerSheet, 0);
     this.openChat("wake0");
+    // Dialog sudah terbuka (dialogOpen yang menahan pemain) atau gagal buka:
+    // lepas kunci diam supaya pemain tidak terkunci selamanya.
+    this.f4IntroPending = false;
     // Lanjutan hanya dipasang kalau dialognya benar-benar terbuka.
     if (!this.dialogOpen) return;
     this.chatEndAction = () => {
@@ -2776,6 +2809,13 @@ export default class OutdoorScene extends Phaser.Scene {
         ease: "Sine.easeInOut",
       });
       this.swordReady = true;
+      // Selama tahap "ambil pedang", pemain dibatasi di sekitar pedang:
+      // tidak bisa keliling map dulu, ke kiri mentok di dekat pedang.
+      this.arenaMinX = Math.max(PLAYER_FRAME_W / 2 + 6, x - 24);
+      this.arenaMaxX = Math.min(
+        this.worldW - PLAYER_FRAME_W / 2 - 6,
+        this.player.x + 120
+      );
       // Objective saat pedang muncul.
       this.showObjectiveHud(true, t("ambil pedang", "pick up sword"));
       this.buildSwordPrompt(x, y);
@@ -2804,6 +2844,9 @@ export default class OutdoorScene extends Phaser.Scene {
     const sword = this.sword;
     if (!sword) return;
     this.swordReady = false;
+    // Pedang sudah diambil: batas gerak tahap "ambil pedang" dilepas.
+    this.arenaMinX = undefined;
+    this.arenaMaxX = undefined;
     this.swordPrompt?.destroy();
     this.swordPrompt = undefined;
     this.tweens.killTweensOf(sword);
@@ -5763,6 +5806,12 @@ export default class OutdoorScene extends Phaser.Scene {
       return;
     }
 
+    // --- Menunggu dialog F4 muncul (setelah simpanan kedua): diam dulu ---
+    if (this.f4IntroPending) {
+      this.attackQueued = false;
+      return;
+    }
+
     // --- Layar judul chapter masih tampil: pemain belum bisa jalan ---
     if (this.chapterOpen) {
       this.attackQueued = false;
@@ -5862,8 +5911,8 @@ export default class OutdoorScene extends Phaser.Scene {
       // Posisi tujuan + clamp: kalau sudah mentok di tepi, posisi tidak berubah.
       const nextX = Phaser.Math.Clamp(
         this.player.x + (right ? speed : -speed) * delta,
-        PLAYER_FRAME_W / 2 + 6,
-        this.worldW - PLAYER_FRAME_W / 2 - 6
+        this.arenaMinX ?? PLAYER_FRAME_W / 2 + 6,
+        this.arenaMaxX ?? this.worldW - PLAYER_FRAME_W / 2 - 6
       );
       const stepped = nextX !== this.player.x;
       this.player.x = nextX;
