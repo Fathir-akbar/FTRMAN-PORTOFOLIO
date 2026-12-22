@@ -108,7 +108,7 @@ export default function Widgets({ isMobile, onOpenApp }: WidgetsProps) {
           className="os-widget-btn"
           onClick={() => onOpenApp("games")}
         >
-          FTRMAN Games →
+          FTRMAN Launcher →
         </button>
       </section>
     </aside>

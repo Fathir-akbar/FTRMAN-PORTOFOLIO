@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { APP_BY_ID, type AppId } from "./apps";
 
 type AppIconProps = {
@@ -87,6 +88,30 @@ function Glyph({ app }: { app: AppId }) {
 
 export default function AppIcon({ app, size = 48, className }: AppIconProps) {
   const def = APP_BY_ID[app];
+  // Tab game memakai logo FTRMAN-LOGO.png di atas tile putih.
+  if (app === "game") {
+    return (
+      <span
+        className={`os-app-tile ${className ?? ""}`}
+        style={{
+          width: size,
+          height: size,
+          borderRadius: Math.round(size * 0.24),
+          background: "#ffffff",
+          padding: Math.round(size * 0.08),
+        }}
+        aria-hidden="true"
+      >
+        <Image
+          src="/images/FTRMAN-LOGO.png"
+          alt=""
+          width={size}
+          height={size}
+          className="os-app-tile-logo"
+        />
+      </span>
+    );
+  }
   return (
     <span
       className={`os-app-tile ${className ?? ""}`}

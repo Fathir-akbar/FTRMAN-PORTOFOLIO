@@ -30,10 +30,17 @@ export function isFullscreenActive(): boolean {
   return !!(d.fullscreenElement || d.webkitFullscreenElement);
 }
 
-export function requestAppFullscreen(): void {
-  if (typeof document === "undefined" || !canUseFullscreen()) return;
+export function isElementFullscreen(el: HTMLElement | null): boolean {
+  if (typeof document === "undefined" || !el) return false;
+  const d = document as FullscreenDocument;
+  return d.fullscreenElement === el || d.webkitFullscreenElement === el;
+}
+
+export function requestElementFullscreen(target: HTMLElement | null): void {
+  if (typeof document === "undefined" || !target) return;
+  if (!canUseFullscreen()) return;
   if (isFullscreenActive()) return;
-  const el = document.documentElement as FullscreenElement;
+  const el = target as FullscreenElement;
   try {
     if (typeof el.requestFullscreen === "function") {
       void el.requestFullscreen().catch(() => {});
@@ -43,6 +50,11 @@ export function requestAppFullscreen(): void {
   } catch {
     // Browser menolak fullscreen (bukan aksi user / kebijakan izin).
   }
+}
+
+export function requestAppFullscreen(): void {
+  if (typeof document === "undefined") return;
+  requestElementFullscreen(document.documentElement);
 }
 
 type KeyboardLockNavigator = Navigator & {

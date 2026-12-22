@@ -6,7 +6,8 @@ export type AppId =
   | "experience"
   | "contact"
   | "games"
-  | "resume";
+  | "resume"
+  | "game";
 
 export type AppDef = {
   id: AppId;
@@ -75,12 +76,12 @@ export const APPS: AppDef[] = [
   },
   {
     id: "games",
-    name: { id: "FTRMAN Games", en: "FTRMAN Games" },
+    name: { id: "FTRMAN Launcher", en: "FTRMAN Launcher" },
     accent: "linear-gradient(155deg, #ff9f0a, #ff453a)",
     defaultSize: { width: 800, height: 600 },
     inDock: true,
     onDesktop: true,
-    keywords: ["games", "game", "main", "play", "malam meteor", "ftrman games"],
+    keywords: ["games", "game", "main", "play", "malam meteor", "ftrman games", "ftrman launcher", "launcher"],
   },
   {
     id: "resume",
@@ -90,6 +91,16 @@ export const APPS: AppDef[] = [
     inDock: true,
     onDesktop: true,
     keywords: ["resume", "cv", "curriculum vitae", "download"],
+  },
+  {
+    // Jendela game FTRMAN: ikon dock muncul sebagai tab baru saat game dibuka.
+    id: "game",
+    name: { id: "FTRMAN", en: "FTRMAN" },
+    accent: "#ffffff",
+    defaultSize: { width: 900, height: 560 },
+    inDock: false,
+    onDesktop: false,
+    keywords: ["game", "ftrman", "ftrman launcher"],
   },
 ];
 

@@ -961,7 +961,8 @@ export default class FtrmanRoomScene extends Phaser.Scene {
           true
         ),
         action: () => {
-          // Game baru: minta konfirmasi dulu, lalu disclaimer + intro.
+          // Game baru: minta konfirmasi dulu, lalu langsung masuk cerita
+          // (disclaimer + intro sudah tampil saat game dibuka).
           // Simpanan yang sudah ada langsung masuk cerita seperti biasa.
           if (!hasStoryStarted()) {
             this.game.events.emit("ftrman:confirm-story");
@@ -985,7 +986,7 @@ export default class FtrmanRoomScene extends Phaser.Scene {
 
     // Popup TV ditutup dari React -> munculkan sub di bawah karakter.
     this.game.events.on("ftrman:tv-closed", this.showTvSubtitle, this);
-    // Setelah disclaimer + intro selesai, React menyuruh masuk cerita.
+    // Setelah konfirmasi New Game di pintu, React menyuruh masuk cerita.
     this.game.events.on("ftrman:story-start", this.goToHouse, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.game.events.off("ftrman:tv-closed", this.showTvSubtitle, this);

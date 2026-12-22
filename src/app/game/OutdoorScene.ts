@@ -1983,22 +1983,19 @@ export default class OutdoorScene extends Phaser.Scene {
     }
 
     // Gambar ujung gua (ujunggua.png) ditambahkan setelah gambar terakhir.
-    // Lantai di gambar ini lebih rendah dari lantai gua biasa, jadi gambar
-    // diperbesar sedikit dan dinaikkan supaya jalan setapaknya sejajar.
+    // Skalanya disamakan dengan gambar gua: 1 px gambar = 1 px dunia. Lalu
+    // gambar digeser vertikal supaya jalan setapaknya sejajar groundY.
     let worldW = mainW;
     if (this.place.emptyBg && this.textures.exists(END_BG_KEY)) {
       const endSource = this.textures
         .get(END_BG_KEY)
         .getSourceImage() as HTMLImageElement;
-      const endPathFromBottom = worldH * 0.325;
-      const endLift = worldH * 0.042;
-      const endDisplayH =
-        (worldH * (endPathFromBottom + endLift)) / endPathFromBottom;
-      const endW = Math.round(
-        (endSource.width / endSource.height) * endDisplayH
-      );
+      const endScale = tileW / source.width;
+      const endW = Math.round(endSource.width * endScale);
+      const endDisplayH = Math.round(endSource.height * endScale);
+      const endTop = Math.round(this.groundY - endDisplayH * 0.65);
       this.add
-        .image(mainW, worldH - endDisplayH, END_BG_KEY)
+        .image(mainW, endTop, END_BG_KEY)
         .setOrigin(0, 0)
         .setDisplaySize(endW, endDisplayH)
         .setDepth(0);
@@ -5565,6 +5562,7 @@ export default class OutdoorScene extends Phaser.Scene {
       }
       if (
         Phaser.Input.Keyboard.JustDown(this.keyF) ||
+        Phaser.Input.Keyboard.JustDown(this.cursors.space) ||
         touchInput.interactPressed
       ) {
         touchInput.interactPressed = false;
@@ -5574,6 +5572,7 @@ export default class OutdoorScene extends Phaser.Scene {
     }
     if (
       Phaser.Input.Keyboard.JustDown(this.keyF) ||
+      Phaser.Input.Keyboard.JustDown(this.cursors.space) ||
       touchInput.interactPressed
     ) {
       touchInput.interactPressed = false;

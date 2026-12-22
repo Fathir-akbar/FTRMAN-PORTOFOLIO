@@ -48,7 +48,7 @@ export default function GameLauncher({ onLaunch, running }: GameLauncherProps) {
                 ▶
               </button>
               <span className="os-note os-mb-0">
-                {tt(lang, "Dibuka layar penuh (mode imersif).", "Opens full screen (immersive mode).")}
+                {tt(lang, "Dibuka sebagai tab baru di Dock bawah. Tekan tombol hijau untuk layar besar.", "Opens as a new tab in the bottom Dock. Press the green button for full screen.")}
               </span>
             </div>
           </div>
@@ -77,8 +77,8 @@ export default function GameLauncher({ onLaunch, running }: GameLauncherProps) {
         <p className="os-note">
           {tt(
             lang,
-            "Tutup game lewat menu pause (Keluar) untuk kembali ke menu Games dan desktop.",
-            "Exit the game from the pause menu (Exit) to return to the Games menu and desktop."
+            "Tutup game lewat menu pause (Keluar) untuk kembali ke menu Launcher dan desktop.",
+            "Exit the game from the pause menu (Exit) to return to the Launcher menu and desktop."
           )}
         </p>
       </div>

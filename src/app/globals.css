@@ -299,6 +299,24 @@ body {
   animation: preloader-fade-out 0.3s ease forwards;
 }
 
+/* Game di-minimize: disembunyikan, tapi tetap hidup di belakang. */
+.game-overlay-minimized {
+  display: none;
+}
+
+/* Game di dalam jendela OS kecil: isi jendela, bukan layar penuh. */
+.game-overlay.game-overlay-windowed {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  animation: none;
+}
+
+/* Menu pause dan popup di dalam jendela game ikut ukuran jendela. */
+.game-overlay.game-overlay-windowed .game-pause-overlay {
+  z-index: 20;
+}
+
 @keyframes game-overlay-in {
   from {
     opacity: 0;

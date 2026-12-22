@@ -38,7 +38,7 @@ export default function SpotlightSearch({ open, onClose, onOpenApp }: SpotlightP
     const appResults: ResultItem[] = APPS.map((app) => ({
       key: `app-${app.id}`,
       kind: "app",
-      title: app.id === "games" ? "FTRMAN Games" : app.name.en,
+      title: app.name.en,
       subtitle: tt(lang, "Aplikasi", "Application"),
       haystack: `${app.name.en} ${app.name.id} ${app.keywords.join(" ")}`.toLowerCase(),
       appId: app.id,

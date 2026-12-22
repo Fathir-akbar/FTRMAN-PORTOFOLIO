@@ -70,7 +70,7 @@ export default function MenuBar({
             {tt(lang, "Projek", "Projects")}
           </button>
           <button type="button" onClick={() => onOpenApp("games")}>
-            Games
+            Launcher
           </button>
         </nav>
       </div>

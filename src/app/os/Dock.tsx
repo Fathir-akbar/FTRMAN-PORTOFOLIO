@@ -1,6 +1,6 @@
 "use client";
 
-import { APPS, type AppId } from "./apps";
+import { APPS, APP_BY_ID, type AppId } from "./apps";
 import AppIcon from "./AppIcon";
 import { pickLang } from "./data";
 import { tt, useLang } from "../lang";
@@ -20,6 +20,8 @@ export default function Dock({
 }: DockProps) {
   const lang = useLang();
   const apps = APPS.filter((app) => app.inDock);
+  // Game yang sedang terbuka tampil sebagai tab baru di ujung kanan Dock.
+  if (openApps.includes("game")) apps.push(APP_BY_ID.game);
 
   return (
     <div className="os-dock-wrap">

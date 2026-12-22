@@ -24,6 +24,7 @@ import {
 } from "../game/saveData";
 import {
   applyProgress,
+  freshProgress,
   hasStoryStarted,
   markStoryStarted,
   resetPaper2Used,
@@ -36,6 +37,7 @@ import {
   isFullscreenActive,
   lockEscapeKey,
   requestAppFullscreen,
+  requestElementFullscreen,
   unlockKeyboard,
 } from "../game/fullscreen";
 
@@ -79,6 +81,7 @@ const SCENE_KEYS = [
   "TempatKosong",  "Kota",
   "Sekolah",
   "Lorong",
+  "LabScene",
 ] as const;
 // Status scene Phaser dari Phaser.Scenes: RUNNING = 5, PAUSED = 6
 // (node_modules/phaser/src/scene/const.js). Scene aktif yang benar-benar
@@ -110,7 +113,16 @@ const SKILL_ITEMS: { name: string; level: number }[] = [
 // Isi aplikasi Galeri Web: projek bawaan + projek hasil upload dari
 // halaman /upload-galeri (database bersama, lihat gallery-store).
 
-type GameOverlayProps = { onClose: () => void; startSceneKey?: string };
+type GameOverlayProps = {
+  onClose: () => void;
+  startSceneKey?: string;
+  /** Game sedang di-minimize (disembunyikan, tetap hidup di belakang). */
+  minimized?: boolean;
+  /** Sembunyikan game ke desktop tanpa menghancurkannya. */
+  onMinimize?: () => void;
+  /** Tampil di dalam jendela OS kecil (bukan overlay layar penuh). */
+  windowed?: boolean;
+};
 
 type ChromeAddressResult = { url: string } | { error: string };
 
@@ -147,16 +159,17 @@ function resolveChromeAddress(address: string, lang: Lang): ChromeAddressResult 
   }
 }
 
-export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps) {
+export default function GameOverlay({ onClose, startSceneKey, minimized = false, onMinimize, windowed = false }: GameOverlayProps) {
   const lang = useLang();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const chromeAddressRef = useRef<HTMLInputElement | null>(null);
   const gameRef = useRef<GameHandle | null>(null);
   const [closing, setClosing] = useState(false);
-  // Disclaimer + intro hanya muncul saat pemain baru mulai cerita lewat
-  // pintu kamar, bukan saat overlay dibuka.
-  const [showDisclaimer, setShowDisclaimer] = useState(false);
-  const [showControlsIntro, setShowControlsIntro] = useState(true);
+  // Disclaimer + intro muncul pas game dibuka dari aplikasi game (tombol
+  // Mainkan), bukan saat pemain menekan pintu kamar.
+  const [showDisclaimer, setShowDisclaimer] = useState(() => isPlayerMode());
+  // Instruksi kontrol tampil setelah disclaimer + intro selesai.
+  const [showControlsIntro, setShowControlsIntro] = useState(false);
   // Pertanyaan konfirmasi sebelum masuk mode cerita (pintu kamar).
   const [storyQuestionOpen, setStoryQuestionOpen] = useState(false);
   // Daftar simpanan untuk mode cerita (pintu kamar).
@@ -173,6 +186,14 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
   const [fullscreenOn, setFullscreenOn] = useState(false);
   const intentionalExitRef = useRef(false);
   const wasFullscreenRef = useRef(false);
+  // Di jendela OS, layar besar = jendela game itu sendiri yang di-fullscreen.
+  const requestGameFullscreen = () => {
+    const winEl = windowed
+      ? hostRef.current?.closest<HTMLElement>(".os-window") ?? null
+      : null;
+    if (winEl) requestElementFullscreen(winEl);
+    else requestAppFullscreen();
+  };
   useEffect(() => {
     setFullscreenSupported(canUseFullscreen());
     const sync = () => {
@@ -180,7 +201,7 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
       // Esc browser keluar fullscreen: jangan biarkan layar besar hilang;
       // masuk pause mode dan coba masuk fullscreen lagi.
       if (wasFullscreenRef.current && !active && !intentionalExitRef.current && !closing) {
-        requestAppFullscreen();
+        requestGameFullscreen();
         setPauseOpen(true);
       }
       wasFullscreenRef.current = active;
@@ -272,6 +293,7 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
     !!savePaper ||
     storyQuestionOpen ||
     storyConfirmOpen ||
+    showDisclaimer ||
     storyIntro;
   // Scene aktif terakhir yang dilaporkan scene Phaser. Pause/resume harus
   // menyentuh scene ini, bukan selalu FtrmanRoom: kalau pemain lagi di luar
@@ -375,24 +397,67 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
     gameRef.current?.events.emit("ftrman:tv-closed");
   }, []);
 
+  // Keluar dari game = otomatis minimize: game disembunyikan ke desktop, tapi
+  // Phaser tetap hidup supaya posisi terakhir pemain tidak hilang saat game
+  // dibuka lagi lewat Games > Mainkan.
   const close = useCallback(() => {
-    setClosing(true);
+    setPauseOpen(false);
+    setSettingsOpen(false);
+    setLoadOpen(false);
+    resetTouchInput();
     intentionalExitRef.current = true;
-    // Keluar dari game juga keluar dari mode fullscreen.
     exitAppFullscreen();
-    // Tunggu animasi fade-out 0.3s (sinkron dgn CSS) baru unmount
-    window.setTimeout(onClose, 300);
-  }, [onClose]);
+    window.setTimeout(() => {
+      intentionalExitRef.current = false;
+    }, 500);
+    onMinimize?.();
+  }, [onMinimize]);
 
-  // Input pertama hanya menutup instruksi; kontrol game mulai pada input berikutnya.
-  // Selagi disclaimer masih terbuka, tombol apa pun tidak boleh melewati intro.
+  // Kembali ke menu utama: mulai lagi dari ruangan awal (kamar) dengan
+  // cerita dari awal, seperti baru membuka game.
+  const goToMainMenu = useCallback(() => {
+    setPauseOpen(false);
+    setSettingsOpen(false);
+    setLoadOpen(false);
+    setSavePaper(null);
+    setStoryConfirmOpen(false);
+    setStoryQuestionOpen(false);
+    setAboutOpen(false);
+    setTvOpen(false);
+    setComputerOpen(false);
+    setBusMenuOpen(false);
+    resetTouchInput();
+    setGameMode("player");
+    applyProgress(freshProgress());
+    resetPaperUsed();
+    resetPaper2Used();
+    const g = gameRef.current;
+    if (!g) return;
+    for (const k of SCENE_KEYS) {
+      const sc = g.scene.getScene(k);
+      if (sc && sc.sys.settings.status === PHASER_RUNNING) {
+        activeSceneRef.current = k;
+        break;
+      }
+    }
+    const cur = activeSceneRef.current;
+    const sc = g.scene.getScene(cur);
+    g.scene.resume(cur);
+    sc?.scene.start("FtrmanRoom");
+    activeSceneRef.current = "FtrmanRoom";
+  }, []);
+
+  // Selagi disclaimer/intro/instruksi terbuka, tombol apa pun tidak boleh
+  // masuk ke game. Input pertama saat instruksi tampil hanya menutupnya.
   useEffect(() => {
-    if (!showControlsIntro || showDisclaimer || storyQuestionOpen || storyConfirmOpen || storyIntro) return;
+    if (storyQuestionOpen || storyConfirmOpen) return;
+    if (!showControlsIntro && !showDisclaimer && !storyIntro) return;
+    const blocking = showControlsIntro && !showDisclaimer && !storyIntro;
 
     const dismissIntro = (event: KeyboardEvent) => {
       event.preventDefault();
       event.stopImmediatePropagation();
-      setShowControlsIntro(false);
+      if (blocking) setShowControlsIntro(false);
     };
 
     window.addEventListener("keydown", dismissIntro, true);
@@ -402,6 +467,7 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
   // ESC menutup panel/jendela yang aktif terlebih dahulu, lalu pause game.
   // F juga buat mematikan komputer (scene lagi pause, jadi Phaser gak dengar).
   useEffect(() => {
+    if (minimized) return;
     const onKey = (e: KeyboardEvent) => {
       // Disclaimer/konfirmasi/intro masih terbuka: jangan buka pause atau popup.
       if (showDisclaimer || storyQuestionOpen || storyConfirmOpen || storyIntro) return;
@@ -477,6 +543,7 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
     explorerOpen,
     openApp,
     pauseOpen,
+    minimized,
     startOpen,
     preview,
     tvOpen,
@@ -522,29 +589,30 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
     }, 450);
   };
 
-  // Pemain menekan pintu kamar (game baru): minta konfirmasi dulu.
+  // Pemain menekan pintu kamar (game baru): minta konfirmasi dulu, lalu
+  // langsung masuk cerita (disclaimer + intro sudah lewat saat game dibuka).
   const confirmStory = () => {
     setStoryConfirmOpen(false);
-    setShowDisclaimer(true);
-  };
-
-  // Disetujui di disclaimer: auto save "malam meteor" di intro, lalu
-  // putar animasi intro ftr-mempersembahkan.png sebelum masuk cerita.
-  const acceptDisclaimer = () => {
-    setShowDisclaimer(false);
     if (isPlayerMode() && !hasStoryStarted()) {
       markStoryStarted();
     }
+    gameRef.current?.events.emit("ftrman:story-start");
+  };
+
+  // Disetujui di disclaimer: putar animasi intro ftr-mempersembahkan.png
+  // sebelum game dimulai.
+  const acceptDisclaimer = () => {
+    setShowDisclaimer(false);
     setStoryIntro(true);
   };
 
-  // Intro selesai: lanjut masuk cerita (pintu kamar -> House).
+  // Intro selesai: tampilkan instruksi kontrol, game tetap mulai di kamar.
   useEffect(() => {
     if (!storyIntro) return;
     const id = window.setTimeout(() => {
       setStoryIntro(false);
       window.setTimeout(() => {
-        gameRef.current?.events.emit("ftrman:story-start");
+        setShowControlsIntro(true);
       }, 140);
     }, 4300);
     return () => window.clearTimeout(id);
@@ -711,6 +779,7 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
   }, []);
 
   // Popup kebuka -> pause scene AKTIF; nutup -> resume lagi.
+  // Game di-minimize juga pause scene AKTIF (posisi terakhir tetap).
   // Pakai SceneManager.pause(key)/resume(key) (antrean Phaser), bukan
   // scene.pause() langsung: pause() langsung menyetel status PAUSED tapi
   // resume() kemudian bisa tidak jalan kalau statusnya sudah bukan
@@ -719,7 +788,7 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
   useEffect(() => {
     const mgr = gameRef.current?.scene;
     if (!mgr) return;
-    if (anyPopupOpen) {
+    if (anyPopupOpen || minimized) {
       // Segarkan scene aktif: hanya scene berstatus RUNNING yang jalan.
       for (const k of SCENE_KEYS) {
         const sc = mgr.getScene(k);
@@ -736,11 +805,11 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
         mgr.resume(k);
       }
     }
-  }, [anyPopupOpen]);
+  }, [anyPopupOpen, minimized]);
 
   return (
     <div
-      className={`game-overlay ${closing ? "game-overlay-closing" : ""}`}
+      className={`game-overlay ${windowed ? "game-overlay-windowed" : ""} ${closing ? "game-overlay-closing" : ""} ${minimized ? "game-overlay-minimized" : ""}`}
       role="dialog"
       aria-modal="true"
       aria-label="FTRMAN mini game"
@@ -1941,7 +2010,7 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
                       window.setTimeout(() => {
                         intentionalExitRef.current = false;
                       }, 500);
-                    } else requestAppFullscreen();
+                    } else requestGameFullscreen();
                   }}
                 >
                   {fullscreenOn
@@ -1949,6 +2018,13 @@ export default function GameOverlay({ onClose, startSceneKey }: GameOverlayProps
                     : tt(lang, "Full Screen", "Full Screen")}
                 </button>
               )}
+              <button
+                type="button"
+                className="game-pause-button"
+                onClick={goToMainMenu}
+              >
+                {tt(lang, "Menu Utama", "Main Menu")}
+              </button>
               <button
                 type="button"
                 className="game-pause-button"

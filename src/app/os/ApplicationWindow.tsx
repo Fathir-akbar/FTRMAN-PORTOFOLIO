@@ -1,8 +1,14 @@
 "use client";
 
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { WindowState } from "./types";
 import { geniePath, readGenieGeometry } from "./genie";
+import {
+  canUseFullscreen,
+  exitAppFullscreen,
+  isElementFullscreen,
+  requestElementFullscreen,
+} from "../game/fullscreen";
 import { tt, useLang } from "../lang";
 
 const GENIE_MS = 430;
@@ -46,6 +52,26 @@ export default function ApplicationWindow({
     active: false,
   });
   const closeStartedRef = useRef(false);
+  // Jendela game bisa masuk mode layar besar (Fullscreen API).
+  const [fullscreenOn, setFullscreenOn] = useState(false);
+  useEffect(() => {
+    const sync = () => setFullscreenOn(isElementFullscreen(sectionRef.current));
+    sync();
+    document.addEventListener("fullscreenchange", sync);
+    document.addEventListener("webkitfullscreenchange", sync);
+    return () => {
+      document.removeEventListener("fullscreenchange", sync);
+      document.removeEventListener("webkitfullscreenchange", sync);
+    };
+  }, []);
+  // Game yang baru dibuka langsung masuk mode layar besar.
+  useEffect(() => {
+    if (win.appId !== "game") return;
+    if (!canUseFullscreen()) return;
+    requestElementFullscreen(sectionRef.current);
+    // Hanya saat jendela game pertama kali dibuka.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
@@ -178,6 +204,22 @@ export default function ApplicationWindow({
     }
   };
 
+  // Tombol hijau: jendela game langsung memenuhi seluruh layar (layar besar).
+  // Jendela lain tetap maximize biasa di dalam desktop.
+  const handleMaxButton = () => {
+    if (win.appId === "game") {
+      if (fullscreenOn) {
+        exitAppFullscreen();
+        return;
+      }
+      if (canUseFullscreen() && sectionRef.current) {
+        requestElementFullscreen(sectionRef.current);
+        return;
+      }
+    }
+    onToggleMaximize(win.id);
+  };
+
   const positionStyle =
     isMobile || win.maximized
       ? { zIndex: win.z }
@@ -194,8 +236,10 @@ export default function ApplicationWindow({
       ref={sectionRef}
       className={[
         "os-window",
+        win.appId === "game" ? "os-window-game" : "",
         focused ? "is-focused" : "",
         win.maximized ? "is-maximized" : "",
+        fullscreenOn ? "is-fullscreen" : "",
         win.closing ? "is-closing" : "",
         isMobile ? "is-mobile" : "",
       ]
@@ -239,11 +283,15 @@ export default function ApplicationWindow({
             type="button"
             className="os-traffic-btn os-traffic-max"
             aria-label={
-              win.maximized
-                ? tt(lang, "Kembalikan jendela", "Restore window")
-                : tt(lang, "Perbesar jendela", "Maximize window")
+              win.appId === "game"
+                ? fullscreenOn
+                  ? tt(lang, "Keluar layar besar", "Exit full screen")
+                  : tt(lang, "Layar besar", "Full screen")
+                : win.maximized
+                  ? tt(lang, "Kembalikan jendela", "Restore window")
+                  : tt(lang, "Perbesar jendela", "Maximize window")
             }
-            onClick={() => onToggleMaximize(win.id)}
+            onClick={handleMaxButton}
           >
             <span aria-hidden="true">⤢</span>
           </button>

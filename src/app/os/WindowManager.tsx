@@ -2,6 +2,7 @@
 
 import { APP_BY_ID, type AppId } from "./apps";
 import ApplicationWindow from "./ApplicationWindow";
+import GameOverlay from "../components/GameOverlay";
 import AboutApp from "./apps/AboutApp";
 import ContactApp from "./apps/ContactApp";
 import ExperienceApp from "./apps/ExperienceApp";
@@ -43,8 +44,8 @@ export default function WindowManager({
 }: WindowManagerProps) {
   const lang = useLang();
 
-  const renderApp = (appId: AppId) => {
-    switch (appId) {
+  const renderApp = (win: WindowState) => {
+    switch (win.appId) {
       case "home":
         return <HomeApp onOpenApp={onOpenApp} />;
       case "about":
@@ -61,6 +62,18 @@ export default function WindowManager({
         return <GamesApp onLaunchGame={onLaunchGame} gameRunning={gameRunning} />;
       case "resume":
         return <ResumeApp />;
+      case "game":
+        // Game berjalan di dalam jendela OS (ada 3 tombol di kiri atas).
+        // Minimize window = game tetap hidup di posisi terakhir; tutup
+        // jendela = game dihancurkan, jadi dibuka lagi dari awal.
+        return (
+          <GameOverlay
+            windowed
+            minimized={win.minimized}
+            onMinimize={() => onMinimize(win.id)}
+            onClose={() => onClose(win.id)}
+          />
+        );
       default:
         return null;
     }
@@ -83,7 +96,7 @@ export default function WindowManager({
             onToggleMaximize={onToggleMaximize}
             onMove={onMove}
           >
-            {renderApp(win.appId)}
+            {renderApp(win)}
           </ApplicationWindow>
         );
       })}

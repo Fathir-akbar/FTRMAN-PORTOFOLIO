@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import GameOverlay from "../components/GameOverlay";
 import { APPS, APP_BY_ID, type AppId } from "./apps";
 import ControlCenter from "./ControlCenter";
 import DesktopIcon from "./DesktopIcon";
@@ -13,7 +12,6 @@ import WindowManager from "./WindowManager";
 import { WALLPAPERS } from "./data";
 import { rectToOrigin } from "./genie";
 import type { OSSettings, WindowState } from "./types";
-import { requestAppFullscreen } from "../game/fullscreen";
 import { setGameMode, setPendingStart } from "../game/saveData";
 import {
   applyProgress,
@@ -83,7 +81,10 @@ export default function Desktop() {
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [spotlightOpen, setSpotlightOpen] = useState(false);
   const [controlCenterOpen, setControlCenterOpen] = useState(false);
-  const [gameOpen, setGameOpen] = useState(false);
+  // Game sekarang berupa jendela OS biasa (appId "game"): minimize = tetap
+  // hidup di posisi terakhir, tutup jendela = game dihancurkan (mulai awal).
+  const gameWindow = windows.find((w) => w.appId === "game" && !w.closing) ?? null;
+  const gameActive = !!gameWindow && !gameWindow.minimized;
   const zRef = useRef(10);
   const cascadeRef = useRef(0);
 
@@ -118,7 +119,7 @@ export default function Desktop() {
 
   // RotateGate hanya aktif saat game (lihat RotateGate.tsx).
   useEffect(() => {
-    if (gameOpen) {
+    if (gameActive) {
       document.documentElement.dataset.game = "1";
     } else {
       delete document.documentElement.dataset.game;
@@ -126,7 +127,7 @@ export default function Desktop() {
     return () => {
       delete document.documentElement.dataset.game;
     };
-  }, [gameOpen]);
+  }, [gameActive]);
 
   // Fokus & buka aplikasi.
   const focusWindow = useCallback((id: string) => {
@@ -280,25 +281,29 @@ export default function Desktop() {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        if (gameOpen) return;
+        if (gameActive) return;
         setControlCenterOpen(false);
         setSpotlightOpen((open) => !open);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [gameOpen]);
+  }, [gameActive]);
 
   // Jalur mulai game SAMA seperti halaman lama (page.tsx).
+  // Game dibuka sebagai jendela kecil di desktop. Kalau jendelanya masih
+  // ada (minimize), jendela itu dibuka lagi supaya lanjut di posisi terakhir.
   const startGame = useCallback(() => {
-    setGameMode("player");
-    applyProgress(freshProgress());
-    resetPaperUsed();
-    resetPaper2Used();
-    setPendingStart(null);
-    requestAppFullscreen();
-    setGameOpen(true);
-  }, []);
+    const existing = windows.find((w) => w.appId === "game" && !w.closing);
+    if (!existing) {
+      setGameMode("player");
+      applyProgress(freshProgress());
+      resetPaperUsed();
+      resetPaper2Used();
+      setPendingStart(null);
+    }
+    openApp("game");
+  }, [windows, openApp]);
 
   const focusedWindow = windows.find((w) => w.id === focusedId && !w.minimized) ?? null;
   const desktopIcons = APPS.filter((app) => app.onDesktop);
@@ -311,7 +316,7 @@ export default function Desktop() {
 
   return (
     <div
-      className={`os-root os-boot ${isMobile ? "os-mobile" : ""} ${hasVisibleWindow ? "has-window" : ""} ${gameOpen ? "os-playing" : ""}`}
+      className={`os-root os-boot ${isMobile ? "os-mobile" : ""} ${hasVisibleWindow ? "has-window" : ""} ${gameActive ? "os-playing" : ""}`}
       data-theme={settings.theme}
     >
       <div
@@ -352,7 +357,7 @@ export default function Desktop() {
           windows={windows}
           focusedId={focusedId}
           isMobile={isMobile}
-          gameRunning={gameOpen}
+          gameRunning={gameActive}
           onFocus={focusWindow}
           onClose={closeWindow}
           onMinimize={minimizeWindow}
@@ -363,14 +368,12 @@ export default function Desktop() {
         />
       </div>
 
-      {!gameOpen ? (
-        <Dock
-          openApps={openApps}
-          minimizedApps={minimizedApps}
-          focusedApp={focusedApp}
-          onAppClick={handleDockClick}
-        />
-      ) : null}
+      <Dock
+        openApps={openApps}
+        minimizedApps={minimizedApps}
+        focusedApp={focusedApp}
+        onAppClick={handleDockClick}
+      />
 
       {spotlightOpen ? (
         <SpotlightSearch
@@ -387,7 +390,6 @@ export default function Desktop() {
         onClose={() => setControlCenterOpen(false)}
       />
 
-      {gameOpen ? <GameOverlay onClose={() => setGameOpen(false)} /> : null}
     </div>
   );
 }
