@@ -23,6 +23,7 @@ import { t } from "../lang";
 import { markMeteorFallen } from "./progress";
 import { type Typewriter, typeText } from "./typewriter";
 import { createSkipUi, type SkipUi } from "./dialogSkip";
+import { playMusic } from "./music";
 
 const GAME_W = 480;
 const GAME_H = 270;
@@ -560,6 +561,10 @@ export default class MalamStoryScene extends Phaser.Scene {
 
     const line = STORY[index];
     const items: Phaser.GameObjects.GameObject[] = [];
+
+    // Backsong: sunflower sampai sebelum FTRMAN menunjuk meteor, lalu boba_date.
+    if (index >= POINT_FROM_INDEX) playMusic("boba");
+    else playMusic("sunflower");
 
     // Cerita sampai bagian meteor: gambar berganti dengan fade singkat.
     if (index >= METEOR_FROM_INDEX) this.showMeteor();

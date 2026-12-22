@@ -14,6 +14,8 @@ import { type Typewriter, typeText } from "./typewriter";
 import { createSkipUi, type SkipUi } from "./dialogSkip";
 import { markLabCutsceneDone } from "./progress";
 import { touchInput } from "./touchInput";
+import { updateFootsteps } from "./footsteps";
+import { playSceneMusic } from "./music";
 
 const GAME_W = 480;
 const GAME_H = 270;
@@ -227,6 +229,7 @@ export default class LabScene extends Phaser.Scene {
     this.lineIndex = 0;
     this.lineShownAt = 0;
     this.interactBlockedUntil = 0;
+    playSceneMusic("LabScene");
     this.menuIndex = 0;
     this.facingLeft = false;
 
@@ -473,6 +476,7 @@ export default class LabScene extends Phaser.Scene {
       (this.keyShift.isDown ||
         (this.facingLeft ? touchInput.runLeft : touchInput.runRight));
     const speed = running ? 0.24 : 0.09;
+    updateFootsteps(moving, running);
 
     if (moving) {
       this.facingLeft = left;

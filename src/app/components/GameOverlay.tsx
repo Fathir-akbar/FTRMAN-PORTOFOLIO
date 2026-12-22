@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import Image from "next/image";
 import {
   DEFAULT_GALLERY_ITEMS,
@@ -9,6 +9,7 @@ import {
 } from "../gallery-store";
 import { tt, useLang, setLang, type Lang } from "../lang";
 import { touchInput, resetTouchInput } from "../game/touchInput";
+import { setMusicBlocked, setMusicPaused, stopMusic } from "../game/music";
 import {
   createSave,
   deleteSave,
@@ -165,18 +166,21 @@ export default function GameOverlay({ onClose, startSceneKey, minimized = false,
   const chromeAddressRef = useRef<HTMLInputElement | null>(null);
   const gameRef = useRef<GameHandle | null>(null);
   const [closing, setClosing] = useState(false);
-  // Disclaimer + intro muncul pas game dibuka dari aplikasi game (tombol
-  // Mainkan), bukan saat pemain menekan pintu kamar.
-  const [showDisclaimer, setShowDisclaimer] = useState(() => isPlayerMode());
-  // Instruksi kontrol tampil setelah disclaimer + intro selesai.
+  // Opening + disclaimer muncul pas game dibuka dari aplikasi game (tombol
+  // Mainkan), bukan saat pemain menekan pintu kamar. Urutan: opening dulu,
+  // baru disclaimer (keduanya jalan otomatis).
+  const [showDisclaimer, setShowDisclaimer] = useState(false);
+  // Instruksi kontrol tampil setelah opening + disclaimer selesai.
   const [showControlsIntro, setShowControlsIntro] = useState(false);
   // Pertanyaan konfirmasi sebelum masuk mode cerita (pintu kamar).
   const [storyQuestionOpen, setStoryQuestionOpen] = useState(false);
   // Daftar simpanan untuk mode cerita (pintu kamar).
   const [storyConfirmOpen, setStoryConfirmOpen] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  // Animasi intro ftr-mempersembahkan.png (fade in/out full screen).
-  const [storyIntro, setStoryIntro] = useState(false);
+  // Animasi opening ftr-mempersembahkan.png (fade in/out full screen).
+  const [storyIntro, setStoryIntro] = useState(() => isPlayerMode());
+  // Durasi opening tetap 5 detik.
+  const [storyIntroDuration, setStoryIntroDuration] = useState(5);
   // Daftar simpanan di menu pause untuk memuat simpanan lama.
   const [loadOpen, setLoadOpen] = useState(false);
   const [pauseOpen, setPauseOpen] = useState(false);
@@ -599,24 +603,55 @@ export default function GameOverlay({ onClose, startSceneKey, minimized = false,
     gameRef.current?.events.emit("ftrman:story-start");
   };
 
-  // Disetujui di disclaimer: putar animasi intro ftr-mempersembahkan.png
-  // sebelum game dimulai.
-  const acceptDisclaimer = () => {
-    setShowDisclaimer(false);
-    setStoryIntro(true);
-  };
-
-  // Intro selesai: tampilkan instruksi kontrol, game tetap mulai di kamar.
+  // Disclaimer selesai (otomatis): tampilkan instruksi kontrol.
   useEffect(() => {
-    if (!storyIntro) return;
+    if (!showDisclaimer) return;
     const id = window.setTimeout(() => {
-      setStoryIntro(false);
+      setShowDisclaimer(false);
       window.setTimeout(() => {
         setShowControlsIntro(true);
       }, 140);
-    }, 4300);
+    }, 7000);
     return () => window.clearTimeout(id);
+  }, [showDisclaimer]);
+
+  // Opening + suara: ps2_start_up.mp3 diputar selama opening tampil.
+  // Durasi gambar disamakan dengan durasi audio; setelah audio habis baru
+  // lanjut ke disclaimer.
+  useEffect(() => {
+    if (!storyIntro) return undefined;
+    const audio = new Audio("/audio/ps2_start_up.mp3");
+    let finished = false;
+    let fallback: number | null = null;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      if (fallback !== null) window.clearTimeout(fallback);
+      setStoryIntro(false);
+      window.setTimeout(() => setShowDisclaimer(true), 140);
+    };
+    // Opening selalu 5 detik, lalu lanjut ke disclaimer (audio ikut dipotong).
+    fallback = window.setTimeout(finish, 5000);
+    audio.addEventListener("ended", finish);
+    audio.addEventListener("error", finish);
+    audio.play().catch(() => {});
+    return () => {
+      finished = true;
+      if (fallback !== null) window.clearTimeout(fallback);
+      audio.removeEventListener("ended", finish);
+      audio.removeEventListener("error", finish);
+      audio.pause();
+    };
   }, [storyIntro]);
+
+  // Backsong: jangan putar lagu latar selama opening/disclaimer tampil.
+  useEffect(() => {
+    setMusicBlocked(storyIntro || showDisclaimer);
+  }, [storyIntro, showDisclaimer]);
+  // Game di-minimize: lagu latar berhenti, lanjut lagi saat dibuka.
+  useEffect(() => {
+    setMusicPaused(minimized);
+  }, [minimized]);
 
   // Muat simpanan lama dari menu pause: lompat ke scene simpanan, tanpa
   // disclaimer/intro karena ceritanya sudah pernah dimulai.
@@ -772,6 +807,7 @@ export default function GameOverlay({ onClose, startSceneKey, minimized = false,
 
     return () => {
       cancelled = true;
+      stopMusic();
       gameRef.current?.destroy(true);
       gameRef.current = null;
       document.body.style.overflow = prevOverflow;
@@ -1060,6 +1096,7 @@ export default function GameOverlay({ onClose, startSceneKey, minimized = false,
       {storyIntro && (
         <div
           className="game-story-intro"
+          style={{ "--story-intro-duration": `${storyIntroDuration}s` } as CSSProperties}
           role="dialog"
           aria-modal="true"
           aria-label="FTR mempersembahkan"
@@ -1094,13 +1131,6 @@ export default function GameOverlay({ onClose, startSceneKey, minimized = false,
                 "All stories, characters, places, and events in this game are fiction. I made the story for entertainment, it is not real, and it does not relate to real people or places. If a name or place looks similar, that is only a coincidence. The portfolio and personal data inside this game are real."
               )}
             </p>
-            <button
-              type="button"
-              className="game-disclaimer-btn"
-              onClick={acceptDisclaimer}
-            >
-              {tt(lang, "SAYA MENGERTI", "I UNDERSTAND")}
-            </button>
           </div>
         </div>
       )}

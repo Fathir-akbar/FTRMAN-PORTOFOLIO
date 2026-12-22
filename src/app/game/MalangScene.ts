@@ -14,6 +14,7 @@ import Phaser from "phaser";
 import { t } from "../lang";
 import { type Typewriter, typeText } from "./typewriter";
 import { createSkipUi, type SkipUi } from "./dialogSkip";
+import { playSceneMusic } from "./music";
 
 const GAME_W = 480;
 const GAME_H = 270;
@@ -160,6 +161,7 @@ export default class MalangStoryScene extends Phaser.Scene {
     this.leaving = false;
     this.lineShownAt = 0;
 
+    playSceneMusic("MalangStory");
     setSmoothCanvas(true);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () =>
       setSmoothCanvas(false)

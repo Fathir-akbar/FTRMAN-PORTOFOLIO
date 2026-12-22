@@ -14,6 +14,8 @@
 
 import Phaser from "phaser";
 import { touchInput } from "./touchInput";
+import { updateFootsteps } from "./footsteps";
+import { playSceneMusic } from "./music";
 import { t } from "../lang";
 
 // Kamera jauh seperti scene luar lain: karakter kecil, latar luas.
@@ -751,6 +753,7 @@ export default class CityScene extends Phaser.Scene {
     this.menu = undefined;
     this.npcs = [];
 
+    playSceneMusic("Kota");
     const indomaretX = drawCityBg(this, "city-bg");
     drawStreetLamp(this, "city-lamp");
     drawBench(this, "city-bench");
@@ -1206,6 +1209,7 @@ export default class CityScene extends Phaser.Scene {
       moving &&
       (this.keyShift.isDown || (left ? touchInput.runLeft : touchInput.runRight));
     const speed = running ? 0.19 : 0.045; // px per ms, sama seperti di luar
+    updateFootsteps(moving, running);
 
     if (moving) this.facingLeft = left;
     if (moving) {

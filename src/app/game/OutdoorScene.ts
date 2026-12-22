@@ -41,6 +41,7 @@ import {
   markWalkTalked,
   snapshotProgress,
 } from "./progress";
+import { playSceneMusic } from "./music";
 import {
   consumePendingSpawn,
   FIRST_SAVE_NAME,
@@ -48,6 +49,7 @@ import {
   upsertNamedSave,
 } from "./saveData";
 import { touchInput } from "./touchInput";
+import { updateFootsteps } from "./footsteps";
 import { t } from "../lang";
 import { type Typewriter, typeText } from "./typewriter";
 
@@ -1652,6 +1654,7 @@ export default class OutdoorScene extends Phaser.Scene {
     this.wakeUpRequested = !!data?.wakeUp;
     this.spawnX = data?.spawnX ?? consumePendingSpawn(this.place.key);
     this.malangAutosaved = false;
+    playSceneMusic(this.place.key);
   }
 
   // Ladang hijau luas: langit, gunung jauh, dan hamparan sawah bergaris.
@@ -5904,6 +5907,7 @@ export default class OutdoorScene extends Phaser.Scene {
       moving &&
       (this.keyShift.isDown || (left ? touchInput.runLeft : touchInput.runRight));
     const speed = running ? 0.19 : 0.045; // px per ms (dunia lebih lebar)
+    updateFootsteps(moving, running);
 
     if (moving) this.facingLeft = left;
     if (moving) {

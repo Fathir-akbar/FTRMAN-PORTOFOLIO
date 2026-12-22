@@ -33,6 +33,8 @@ import SchoolScene from "./SchoolScene";
 import LorongScene from "./LorongScene";
 import { hasStoryStarted, hasWalkTalked, markMeteorNewsSeen } from "./progress";
 import { touchInput } from "./touchInput";
+import { updateFootsteps } from "./footsteps";
+import { playSceneMusic } from "./music";
 import { isPlayerMode } from "./saveData";
 import { subscribeLang, t } from "../lang";
 import { type Typewriter, typeText } from "./typewriter";
@@ -623,6 +625,7 @@ export default class FtrmanRoomScene extends Phaser.Scene {
   create(): void {
     this.interactables = [];
     this.leaving = false;
+    playSceneMusic("FtrmanRoom");
 
     // --- Tekstur pixel ---
     drawRoomBg(this, "room-bg");
@@ -1059,6 +1062,7 @@ export default class FtrmanRoomScene extends Phaser.Scene {
       moving &&
       (this.keyShift.isDown || (this.facingLeft ? touchInput.runLeft : touchInput.runRight));
     const speed = running ? 0.26 : 0.062; // px per ms
+    updateFootsteps(moving, running);
 
     if (moving) this.facingLeft = left;
     if (moving) {

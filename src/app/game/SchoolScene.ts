@@ -8,6 +8,8 @@
 
 import Phaser from "phaser";
 import { touchInput } from "./touchInput";
+import { updateFootsteps } from "./footsteps";
+import { playSceneMusic } from "./music";
 import { t } from "../lang";
 
 // Kamera jauh seperti scene luar lain: karakter kecil, latar luas.
@@ -148,6 +150,8 @@ export default class SchoolScene extends Phaser.Scene {
     this.menuRows = [];
     this.menu = undefined;
 
+    playSceneMusic("Sekolah");
+
     // --- Latar sekolah (gambar utuh, halus) ---
     this.textures.get("school-bg").setFilter(Phaser.Textures.FilterMode.LINEAR);
     this.add
@@ -277,6 +281,7 @@ export default class SchoolScene extends Phaser.Scene {
       moving &&
       (this.keyShift.isDown || (left ? touchInput.runLeft : touchInput.runRight));
     const speed = running ? 0.19 : 0.045; // px per ms, sama seperti di luar
+    updateFootsteps(moving, running);
 
     if (moving) this.facingLeft = left;
     if (moving) {

@@ -386,14 +386,22 @@ body {
   background: transparent;
   font-family: monospace;
   text-align: center;
-  animation: game-popup-in 0.22s ease both;
+  animation: game-disclaimer-fade 7s ease-in-out both;
+}
+
+/* Disclaimer buka-tutup sendiri: fade in di awal, fade out di akhir. */
+@keyframes game-disclaimer-fade {
+  0% { opacity: 0; }
+  8% { opacity: 1; }
+  88% { opacity: 1; }
+  100% { opacity: 0; }
 }
 
 .game-disclaimer-warning {
   margin: 0;
   padding: 0;
   color: #ff4d3d;
-  font-size: clamp(1.2rem, 4.8vw, 3.6rem);
+  font-size: clamp(1rem, 3.8vw, 2.8rem);
   font-weight: 800;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -404,29 +412,8 @@ body {
   margin: 0;
   max-width: 95vw;
   color: #ffffff;
-  font-size: clamp(0.95rem, 2.3vw, 1.9rem);
+  font-size: clamp(0.8rem, 1.8vw, 1.45rem);
   line-height: 1.6;
-}
-
-.game-disclaimer-btn {
-  cursor: pointer;
-  padding: 0.8em 1.6em;
-  border: 2px solid #f4f5ef;
-  border-radius: 6px;
-  background: #ffa52d;
-  color: #17130a;
-  font-family: inherit;
-  font-size: clamp(1rem, 1.8vw, 1.6rem);
-  font-weight: 800;
-  letter-spacing: 0.1em;
-  box-shadow: 0 4px 0 #f4f5ef;
-  transition: transform 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
-}
-
-.game-disclaimer-btn:hover {
-  transform: translateY(2px);
-  box-shadow: 0 2px 0 #f4f5ef;
-  background: #ffb84d;
 }
 
 .game-controls-card {
@@ -2512,7 +2499,8 @@ body {
   image-rendering: auto;
   image-rendering: -webkit-optimize-contrast;
   -ms-interpolation-mode: bicubic;
-  animation: game-story-intro-fade 4.2s ease-in-out both;
+  /* Durasi mengikuti durasi audio opening (di-set dari JS). */
+  animation: game-story-intro-fade var(--story-intro-duration, 4.2s) ease-in-out both;
 }
 @keyframes game-story-intro-fade {
   0% { opacity: 0; }
@@ -2522,7 +2510,7 @@ body {
 }
 @media (prefers-reduced-motion: reduce) {
   .game-story-intro img {
-    animation-duration: 4.2s;
+    animation-duration: var(--story-intro-duration, 4.2s);
   }
 }
 /* ===== Kertas save di dalam game (kertas dibuka) ===== */
