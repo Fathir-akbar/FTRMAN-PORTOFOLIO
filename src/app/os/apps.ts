@@ -76,7 +76,7 @@ export const APPS: AppDef[] = [
   },
   {
     id: "games",
-    name: { id: "FTRMAN Launcher", en: "FTRMAN Launcher" },
+    name: { id: "FTRMAN Game", en: "FTRMAN Game" },
     accent: "linear-gradient(155deg, #ff9f0a, #ff453a)",
     defaultSize: { width: 800, height: 600 },
     inDock: true,

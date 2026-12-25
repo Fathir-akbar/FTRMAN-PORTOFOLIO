@@ -34,7 +34,35 @@ export function ensureGallerySchema(): Promise<void> {
   return schemaReady;
 }
 
+let projectsSchemaReady: Promise<void> | null = null;
+
 let ratingSchemaReady: Promise<void> | null = null;
+
+export function ensureProjectsSchema(): Promise<void> {
+  if (!projectsSchemaReady) {
+    projectsSchemaReady = (async () => {
+      const sql = getSql();
+      await sql`
+        CREATE TABLE IF NOT EXISTS portfolio_projects (
+          id SERIAL PRIMARY KEY,
+          name TEXT NOT NULL,
+          description_id TEXT NOT NULL DEFAULT '',
+          description_en TEXT NOT NULL DEFAULT '',
+          image TEXT NOT NULL,
+          link TEXT NOT NULL DEFAULT '',
+          tech TEXT NOT NULL DEFAULT '',
+          github TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+      `;
+    })().catch((error) => {
+      projectsSchemaReady = null;
+      throw error;
+    });
+  }
+  return projectsSchemaReady;
+}
+
 
 export function ensureRatingSchema(): Promise<void> {
   if (!ratingSchemaReady) {
