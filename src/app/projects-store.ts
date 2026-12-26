@@ -9,6 +9,52 @@ export type UploadedProject = {
   github?: string;
 };
 
+const CACHE_KEY = "ftrman:portfolio-upload-cache-v1";
+
+// Cache di level modul + localStorage supaya projek portofolio langsung
+// tampil saat jendela Projek dibuka, tanpa menunggu jaringan.
+let sharedCache: UploadedProject[] | null = null;
+
+function normalizeProjects(raw: unknown): UploadedProject[] | null {
+  if (!Array.isArray(raw)) return null;
+  return raw.filter(
+    (item): item is UploadedProject =>
+      typeof item === "object" &&
+      item !== null &&
+      typeof (item as UploadedProject).name === "string" &&
+      typeof (item as UploadedProject).image === "string",
+  );
+}
+
+function readStoredCache(): UploadedProject[] | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(CACHE_KEY);
+    if (!raw) return null;
+    return normalizeProjects(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+function saveCache(items: UploadedProject[]) {
+  sharedCache = items;
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(CACHE_KEY, JSON.stringify(items));
+  } catch {
+    // Abaikan jika quota penuh; cache modul tetap berlaku.
+  }
+}
+
+/** Daftar projek portofolio terakhir yang sudah diketahui (sinkron, tanpa jaringan). */
+export function getCachedUploadedProjects(): UploadedProject[] {
+  if (sharedCache === null) {
+    sharedCache = readStoredCache() ?? [];
+  }
+  return sharedCache;
+}
+
 type ProjectsApiResult =
   | { ok: true; projects: UploadedProject[] }
   | { ok: false; error: string };
@@ -19,20 +65,20 @@ async function callProjectsApi(path: string, init?: RequestInit): Promise<Projec
   if (!res.ok) return { ok: false, error: data.error || "Gagal menyimpan. Coba lagi." };
   // Selalu baca ulang dari DB agar data terbaru.
   const fresh = await loadUploadedProjects().catch(() => [] as UploadedProject[]);
-  return { ok: true, projects: Array.isArray(data.projects) ? data.projects : fresh };
+  const fromResponse = normalizeProjects(data.projects);
+  if (fromResponse) saveCache(fromResponse);
+  return { ok: true, projects: fromResponse ?? fresh };
 }
 
 export async function loadUploadedProjects(): Promise<UploadedProject[]> {
   try {
     const res = await fetch("/api/projects", { cache: "no-store" });
     if (!res.ok) return [];
-    const data = (await res.json()) as { projects?: UploadedProject[] };
-    if (!Array.isArray(data.projects)) return [];
-    return data.projects.filter(
-      (item) =>
-        typeof item?.name === "string" &&
-        typeof item?.image === "string",
-    );
+    const data = (await res.json()) as { projects?: unknown };
+    const items = normalizeProjects(data.projects);
+    if (!items) return [];
+    saveCache(items);
+    return items;
   } catch {
     return [];
   }

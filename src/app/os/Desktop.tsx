@@ -13,6 +13,8 @@ import { WALLPAPERS } from "./data";
 import { rectToOrigin } from "./genie";
 import type { OSSettings, WindowState } from "./types";
 import { setGameMode, setPendingStart } from "../game/saveData";
+import { loadUploadedProjects as loadPortfolioProjects } from "../projects-store";
+import { loadUploadedProjects as loadGalleryProjects } from "../gallery-store";
 import {
   applyProgress,
   freshProgress,
@@ -95,6 +97,13 @@ export default function Desktop() {
 
   const updateSettings = useCallback((patch: Partial<OSSettings>) => {
     setSettings((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  // Ambil daftar projek lebih awal begitu desktop dimuat, supaya jendela
+  // Projek dan Galeri Web langsung menampilkan semua projek saat dibuka.
+  useEffect(() => {
+    void loadPortfolioProjects();
+    void loadGalleryProjects();
   }, []);
 
   // Simpan pengaturan desktop.

@@ -44,7 +44,7 @@ export default function GameLauncher({ onLaunch, running }: GameLauncherProps) {
               >
                 {running
                   ? tt(lang, "Sedang dimainkan", "Now playing")
-                  : tt(lang, "Mainkan", "Play")}{" "}
+                  : tt(lang, "Mainkan Demo", "Play Demo")}{" "}
                 ▶
               </button>
               <span className="os-note os-mb-0">

@@ -5,6 +5,7 @@ export type GalleryProject = {
   tagEn?: string;
   image: string;
   link: string;
+  tools?: string[];
 };
 
 export const DEFAULT_GALLERY_ITEMS: GalleryProject[] = [
@@ -46,6 +47,52 @@ export const DEFAULT_GALLERY_ITEMS: GalleryProject[] = [
 ];
 
 const STORAGE_KEY = "ftrman:gallery-uploads";
+const CACHE_KEY = "ftrman:gallery-upload-cache-v1";
+
+// Cache di level modul + localStorage supaya projek hasil upload langsung
+// tampil saat Galeri Web / jendela Projek dibuka, tanpa menunggu jaringan.
+let sharedCache: GalleryProject[] | null = null;
+
+function normalizeGalleryItems(raw: unknown): GalleryProject[] | null {
+  if (!Array.isArray(raw)) return null;
+  return raw.filter(
+    (item): item is GalleryProject =>
+      typeof item === "object" &&
+      item !== null &&
+      typeof (item as GalleryProject).name === "string" &&
+      typeof (item as GalleryProject).tag === "string" &&
+      typeof (item as GalleryProject).image === "string",
+  );
+}
+
+function readStoredCache(): GalleryProject[] | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(CACHE_KEY);
+    if (!raw) return null;
+    return normalizeGalleryItems(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+function saveCache(items: GalleryProject[]) {
+  sharedCache = items;
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(CACHE_KEY, JSON.stringify(items));
+  } catch {
+    // Abaikan jika quota penuh; cache modul tetap berlaku.
+  }
+}
+
+/** Daftar projek upload terakhir yang sudah diketahui (sinkron, tanpa jaringan). */
+export function getCachedUploadedProjects(): GalleryProject[] {
+  if (sharedCache === null) {
+    sharedCache = readStoredCache() ?? [];
+  }
+  return sharedCache;
+}
 
 /**
  * Baca projek hasil upload dari database bersama (/api/gallery).
@@ -56,14 +103,11 @@ export async function loadUploadedProjects(): Promise<GalleryProject[]> {
   try {
     const res = await fetch("/api/gallery", { cache: "no-store" });
     if (!res.ok) return [];
-    const data = (await res.json()) as { projects?: GalleryProject[] };
-    if (!Array.isArray(data.projects)) return [];
-    return data.projects.filter(
-      (item) =>
-        typeof item?.name === "string" &&
-        typeof item?.tag === "string" &&
-        typeof item?.image === "string",
-    );
+    const data = (await res.json()) as { projects?: unknown };
+    const items = normalizeGalleryItems(data.projects);
+    if (!items) return [];
+    saveCache(items);
+    return items;
   } catch {
     return [];
   }

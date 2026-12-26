@@ -4,39 +4,16 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import { GITHUB_PROFILE, PROJECTS, type Project } from "../data";
 import { tt, useLang } from "../../lang";
-import { loadUploadedProjects as loadPortfolioProjects, type UploadedProject } from "../../projects-store";
-import { loadUploadedProjects as loadGalleryProjects, type GalleryProject } from "../../gallery-store";
-
-// Cache di level modul + sessionStorage supaya projek yang sudah pernah
-// dimuat langsung tampil saat jendela Projek dibuka lagi (tanpa tunggu jaringan).
-let portfolioCache: Project[] | null = null;
-let galleryCache: Project[] | null = null;
-
-function readSessionCache(key: string): Project[] | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.sessionStorage.getItem(key);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? (parsed as Project[]) : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeSessionCache(key: string, value: Project[]) {
-  if (typeof window === "undefined") return;
-  try {
-    window.sessionStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Abaikan jika quota penuh.
-  }
-}
-
-if (typeof window !== "undefined") {
-  portfolioCache = portfolioCache ?? readSessionCache("ftrman:portfolio-cache");
-  galleryCache = galleryCache ?? readSessionCache("ftrman:gallery-cache");
-}
+import {
+  getCachedUploadedProjects as getCachedPortfolioProjects,
+  loadUploadedProjects as loadPortfolioProjects,
+  type UploadedProject,
+} from "../../projects-store";
+import {
+  getCachedUploadedProjects as getCachedGalleryProjects,
+  loadUploadedProjects as loadGalleryProjects,
+  type GalleryProject,
+} from "../../gallery-store";
 
 function mapPortfolio(p: UploadedProject): Project {
   return {
@@ -57,15 +34,21 @@ function mapGallery(p: GalleryProject): Project {
     link: p.link,
     descriptionId: p.tag || p.name,
     descriptionEn: p.tagEn || p.tag || p.name,
-    tech: ["Web"],
+    tech: p.tools && p.tools.length ? p.tools : ["Web"],
     github: undefined,
   };
 }
 
 export default function ProjectsApp() {
   const lang = useLang();
-  const [portfolioItems, setPortfolioItems] = useState<Project[]>(() => portfolioCache ?? []);
-  const [galleryItems, setGalleryItems] = useState<Project[]>(() => galleryCache ?? []);
+  // Cache sudah diisi saat desktop dimuat / setelah upload, jadi semua
+  // projek langsung tampil begitu jendela dibuka.
+  const [portfolioItems, setPortfolioItems] = useState<Project[]>(() =>
+    getCachedPortfolioProjects().map(mapPortfolio),
+  );
+  const [galleryItems, setGalleryItems] = useState<Project[]>(() =>
+    getCachedGalleryProjects().map(mapGallery),
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -73,10 +56,7 @@ export default function ProjectsApp() {
     const refreshPortfolio = async () => {
       try {
         const items = await loadPortfolioProjects();
-        const mapped = items.map(mapPortfolio);
-        portfolioCache = mapped;
-        writeSessionCache("ftrman:portfolio-cache", mapped);
-        if (!cancelled) setPortfolioItems(mapped);
+        if (!cancelled) setPortfolioItems(items.map(mapPortfolio));
       } catch {
         // pertahankan cache yang ada
       }
@@ -85,10 +65,7 @@ export default function ProjectsApp() {
     const refreshGallery = async () => {
       try {
         const items = await loadGalleryProjects();
-        const mapped = items.map(mapGallery);
-        galleryCache = mapped;
-        writeSessionCache("ftrman:gallery-cache", mapped);
-        if (!cancelled) setGalleryItems(mapped);
+        if (!cancelled) setGalleryItems(items.map(mapGallery));
       } catch {
         // pertahankan cache yang ada
       }

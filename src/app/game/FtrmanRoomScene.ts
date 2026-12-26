@@ -953,14 +953,14 @@ export default class FtrmanRoomScene extends Phaser.Scene {
         x: DOOR_X,
         radius: 34,
         hintY: 62,
-        // Saat dekat pintu muncul tulisan: sebelum cerita dimulai "story(demo)",
+        // Saat dekat pintu muncul tulisan: sebelum cerita dimulai "play",
         // setelah masuk cerita "keluar" (keluar ke luar rumah).
         // Badge "F" ditaruh di bawah tulisan.
         hint: makeLabelHint(
           DOOR_X,
           62,
-          hasStoryStarted() ? "keluar" : "story(demo)",
-          hasStoryStarted() ? "exit" : "story(demo)",
+          hasStoryStarted() ? "keluar" : "play",
+          hasStoryStarted() ? "exit" : "play",
           true
         ),
         action: () => {

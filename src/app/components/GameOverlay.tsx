@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Form
 import Image from "next/image";
 import {
   DEFAULT_GALLERY_ITEMS,
+  getCachedUploadedProjects,
   loadUploadedProjects,
   type GalleryProject,
 } from "../gallery-store";
@@ -273,10 +274,23 @@ export default function GameOverlay({ onClose, startSceneKey, minimized = false,
   const [clock, setClock] = useState<{ time: string; date: string } | null>(
     null
   );
-  const [galleryItems, setGalleryItems] = useState<GalleryProject[]>(
-    DEFAULT_GALLERY_ITEMS,
-  );
-  // Baca projek hasil upload dari database bersama tiap Galeri Web dibuka.
+  // Mulai dari cache supaya semua projek langsung tampil saat Galeri Web dibuka.
+  const [galleryItems, setGalleryItems] = useState<GalleryProject[]>(() => [
+    ...getCachedUploadedProjects(),
+    ...DEFAULT_GALLERY_ITEMS,
+  ]);
+  // Ambil data terbaru lebih awal saat overlay game dimuat.
+  useEffect(() => {
+    let cancelled = false;
+    void loadUploadedProjects().then((shared) => {
+      if (cancelled) return;
+      setGalleryItems([...shared, ...DEFAULT_GALLERY_ITEMS]);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  // Baca ulang projek hasil upload dari database bersama tiap Galeri Web dibuka.
   // Upload di halaman /upload-galeri langsung terlihat pengunjung lain.
   useEffect(() => {
     if (openApp !== "gallery") return;
@@ -1484,6 +1498,9 @@ export default function GameOverlay({ onClose, startSceneKey, minimized = false,
                             <span className="win-gallery-meta">
                               <span className="win-gallery-name">{item.name}</span>
                               <span className="win-gallery-tag">{lang === "en" && item.tagEn ? item.tagEn : item.tag}</span>
+                              {item.tools && item.tools.length > 0 ? (
+                                <span className="win-gallery-tag">🛠 {item.tools.join(" · ")}</span>
+                              ) : null}
                             </span>
                           </button>
                         </li>

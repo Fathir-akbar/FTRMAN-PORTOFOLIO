@@ -20,6 +20,7 @@ export default function UploadGaleriPage() {
   const lang = useLang();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const [tools, setTools] = useState("");
   const [linkUrl, setLinkUrl] = useState("");
   const [photoUrl, setPhotoUrl] = useState("");
   const [photoName, setPhotoName] = useState("");
@@ -94,6 +95,7 @@ export default function UploadGaleriPage() {
     setEditingId(item.id);
     setName(item.name);
     setDescription(item.tag);
+    setTools((item.tools ?? []).join(", "));
     setLinkUrl(item.link ?? "");
     setPhotoUrl(item.image);
     setPhotoName("");
@@ -106,6 +108,7 @@ export default function UploadGaleriPage() {
     setEditingId(null);
     setName("");
     setDescription("");
+    setTools("");
     setLinkUrl("");
     setPhotoUrl("");
     setPhotoName("");
@@ -128,6 +131,14 @@ export default function UploadGaleriPage() {
       setError(tt(lang, "Isi deskripsi singkat dulu.", "Enter a short description first."));
       return;
     }
+    const toolList = tools
+      .split(",")
+      .map((t) => t.trim())
+      .filter(Boolean);
+    if (toolList.length === 0) {
+      setError(tt(lang, "Isi tools yang dipakai dulu.", "Enter the tools used first."));
+      return;
+    }
     const rawLink = linkUrl.trim();
     if (!rawLink) {
       setError(tt(lang, "Isi URL projek dulu, supaya webnya bisa dibuka dari galeri.", "Enter the project URL first, so the website can be opened from the gallery."));
@@ -148,6 +159,7 @@ export default function UploadGaleriPage() {
       tag: description.trim(),
       image: photoUrl,
       link: normalizedLink,
+      tools: toolList,
     };
     const result =
       editingId !== null
@@ -164,6 +176,7 @@ export default function UploadGaleriPage() {
     setUploads(result.projects);
     setName("");
     setDescription("");
+    setTools("");
     setLinkUrl("");
     setPhotoUrl("");
     setPhotoName("");
@@ -304,6 +317,23 @@ export default function UploadGaleriPage() {
           </div>
 
           <div>
+            <label htmlFor="project-tools" className="mb-2 block text-sm font-bold">
+              {tt(lang, "Tools yang dipakai", "Tools used")}
+            </label>
+            <input
+              id="project-tools"
+              type="text"
+              value={tools}
+              onChange={(event) => setTools(event.target.value)}
+              placeholder={tt(lang, "Contoh: HTML, CSS, JavaScript, Figma", "Example: HTML, CSS, JavaScript, Figma")}
+              className="w-full rounded-lg border border-[#3a3d44] bg-[#141318] px-3 py-2 text-sm"
+            />
+            <p className="mt-1 text-xs text-[#9aa0aa]">
+              {tt(lang, "Pisahkan dengan koma. Isi sendiri sesuai yang kamu pakai.", "Separate with commas. Fill it in yourself with what you used.")}
+            </p>
+          </div>
+
+          <div>
             <label htmlFor="project-link" className="mb-2 block text-sm font-bold">
               {tt(lang, "URL projek (webnya)", "Project URL (the website)")}
             </label>
@@ -374,6 +404,11 @@ export default function UploadGaleriPage() {
                     <span className="block text-xs text-[#9aa0aa]">
                       {item.tag}
                     </span>
+                    {item.tools && item.tools.length > 0 ? (
+                      <span className="block text-xs text-[#7bd88f]">
+                        {item.tools.join(", ")}
+                      </span>
+                    ) : null}
                     {item.link ? (
                       <span className="block truncate text-xs text-[#ffa52d]">
                         {item.link}

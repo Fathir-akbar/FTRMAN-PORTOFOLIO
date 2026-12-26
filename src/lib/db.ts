@@ -22,8 +22,14 @@ export function ensureGallerySchema(): Promise<void> {
           tag TEXT NOT NULL,
           image TEXT NOT NULL,
           link TEXT NOT NULL DEFAULT '',
+          tools TEXT NOT NULL DEFAULT '',
           created_at TIMESTAMPTZ NOT NULL DEFAULT now()
         )
+      `;
+      // Tabel lama belum punya kolom tools: tambahkan tanpa menghapus data.
+      await sql`
+        ALTER TABLE gallery_projects
+        ADD COLUMN IF NOT EXISTS tools TEXT NOT NULL DEFAULT ''
       `;
     })().catch((error) => {
       // Jangan kunci promise gagal selamanya — coba lagi di request berikutnya.
