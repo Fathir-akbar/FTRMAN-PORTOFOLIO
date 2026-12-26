@@ -4,7 +4,7 @@ import { canModifyGallery } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
-const MAX_IMAGE_CHARS = 2_000_100;
+const MAX_IMAGE_CHARS = 3_334_000; // ~2,5 MB foto sebagai teks data URL
 
 type ProjectRow = {
   id: number;
@@ -135,7 +135,7 @@ export async function POST(request: Request) {
 
   if (!name) return jsonError("Isi nama projek dulu.", 400);
   if (!image.startsWith("data:image/")) return jsonError("Foto harus berupa gambar.", 400);
-  if (image.length > MAX_IMAGE_CHARS) return jsonError("Foto terlalu besar. Pakai foto di bawah 1,5 MB.", 400);
+  if (image.length > MAX_IMAGE_CHARS) return jsonError("Foto terlalu besar. Pakai foto di bawah 2,5 MB.", 400);
   if (link === null) return jsonError("URL projek tidak valid.", 400);
   if (github === null) return jsonError("URL GitHub tidak valid.", 400);
 

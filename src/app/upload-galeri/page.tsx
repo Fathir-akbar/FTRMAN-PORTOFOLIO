@@ -13,7 +13,7 @@ import {
 import { tt, useLang } from "../lang";
 import { loadRating } from "../rating-store";
 
-const MAX_PHOTO_BYTES = 1_500_000;
+const MAX_PHOTO_BYTES = 2_500_000;
 
 export default function UploadGaleriPage() {
   const router = useRouter();
@@ -55,7 +55,7 @@ export default function UploadGaleriPage() {
       return;
     }
     if (file.size > MAX_PHOTO_BYTES) {
-      setError(tt(lang, "Foto terlalu besar. Pakai foto di bawah 1,5 MB.", "Photo is too large. Use a photo under 1.5 MB."));
+      setError(tt(lang, "Foto terlalu besar. Pakai foto di bawah 2,5 MB.", "Photo is too large. Use a photo under 2.5 MB."));
       return;
     }
     const reader = new FileReader();
