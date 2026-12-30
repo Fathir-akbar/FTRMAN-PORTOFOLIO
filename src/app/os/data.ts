@@ -229,6 +229,11 @@ export const WALLPAPERS: Wallpaper[] = [
     name: { id: "Space", en: "Space" },
     image: "/images/space.png",
   },
+  {
+    id: "samsung",
+    name: { id: "Samsung", en: "Samsung" },
+    image: "/images/samsung.jpg",
+  },
 ];
 
 export function pickLang(lang: "id" | "en", value: Bilingual): string {

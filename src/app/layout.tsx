@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import RotateGate from "./components/RotateGate";
+import OfflineGate from "./components/OfflineGate";
 import "./globals.css";
 import "./os/os.css";
 
@@ -20,6 +21,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col">
         <RotateGate />
         {children}
+        <OfflineGate />
       </body>
     </html>
   );

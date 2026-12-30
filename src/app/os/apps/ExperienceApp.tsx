@@ -1,11 +1,99 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Image from "next/image";
 import { EDUCATION, PROJECTS, pickLang } from "../data";
 import { tt, useLang } from "../../lang";
+import {
+  getCachedUploadedProjects as getCachedPortfolioProjects,
+  loadUploadedProjects as loadPortfolioProjects,
+  type UploadedProject,
+} from "../../projects-store";
+import {
+  getCachedUploadedProjects as getCachedGalleryProjects,
+  loadUploadedProjects as loadGalleryProjects,
+  type GalleryProject,
+} from "../../gallery-store";
+
+type ExperienceProject = {
+  name: string;
+  link: string;
+  descriptionId: string;
+  descriptionEn: string;
+};
+
+function mapPortfolio(p: UploadedProject): ExperienceProject {
+  return {
+    name: p.name,
+    link: p.link,
+    descriptionId: p.descriptionId || p.name,
+    descriptionEn: p.descriptionEn || p.descriptionId || p.name,
+  };
+}
+
+function mapGallery(p: GalleryProject): ExperienceProject {
+  return {
+    name: p.name,
+    link: p.link,
+    descriptionId: p.tag || p.name,
+    descriptionEn: p.tagEn || p.tag || p.name,
+  };
+}
 
 export default function ExperienceApp() {
   const lang = useLang();
+  // Projek hasil upload ikut tampil, sama seperti di jendela Projek.
+  const [portfolioItems, setPortfolioItems] = useState<ExperienceProject[]>(() =>
+    getCachedPortfolioProjects().map(mapPortfolio),
+  );
+  const [galleryItems, setGalleryItems] = useState<ExperienceProject[]>(() =>
+    getCachedGalleryProjects().map(mapGallery),
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const refreshPortfolio = async () => {
+      try {
+        const items = await loadPortfolioProjects();
+        if (!cancelled) setPortfolioItems(items.map(mapPortfolio));
+      } catch {
+        // pertahankan cache yang ada
+      }
+    };
+
+    const refreshGallery = async () => {
+      try {
+        const items = await loadGalleryProjects();
+        if (!cancelled) setGalleryItems(items.map(mapGallery));
+      } catch {
+        // pertahankan cache yang ada
+      }
+    };
+
+    void refreshPortfolio();
+    void refreshGallery();
+
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        void refreshPortfolio();
+        void refreshGallery();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    window.addEventListener("pageshow", onVisible);
+
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+      window.removeEventListener("pageshow", onVisible);
+    };
+  }, []);
+
+  const allProjects: ExperienceProject[] = [...portfolioItems, ...galleryItems, ...PROJECTS];
+
   return (
     <div className="os-app">
       <header className="os-app-head">
@@ -54,8 +142,8 @@ export default function ExperienceApp() {
         <h2 className="os-h2">{tt(lang, "Kegiatan & Karya", "Activities & Work")}</h2>
         <div className="os-card">
           <ul className="os-list">
-            {PROJECTS.map((project) => (
-              <li key={project.name}>
+            {allProjects.map((project) => (
+              <li key={`${project.name}-${project.link}`}>
                 <a
                   href={project.link}
                   target="_blank"

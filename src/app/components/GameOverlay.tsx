@@ -171,6 +171,8 @@ export default function GameOverlay({ onClose, startSceneKey, minimized = false,
   // Mainkan), bukan saat pemain menekan pintu kamar. Urutan: opening dulu,
   // baru disclaimer (keduanya jalan otomatis).
   const [showDisclaimer, setShowDisclaimer] = useState(false);
+  // Intro tambahan "made with" + logo Freebuff antara opening dan disclaimer.
+  const [showMadeWith, setShowMadeWith] = useState(false);
   // Instruksi kontrol tampil setelah opening + disclaimer selesai.
   const [showControlsIntro, setShowControlsIntro] = useState(false);
   // Pertanyaan konfirmasi sebelum masuk mode cerita (pintu kamar).
@@ -185,6 +187,7 @@ export default function GameOverlay({ onClose, startSceneKey, minimized = false,
   // Daftar simpanan di menu pause untuk memuat simpanan lama.
   const [loadOpen, setLoadOpen] = useState(false);
   const [pauseOpen, setPauseOpen] = useState(false);
+  const pausePanelRef = useRef<HTMLElement | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   // Tombol fullscreen di menu pause hanya ada kalau browser mendukung.
   const [fullscreenSupported, setFullscreenSupported] = useState(false);
@@ -312,6 +315,7 @@ export default function GameOverlay({ onClose, startSceneKey, minimized = false,
     storyQuestionOpen ||
     storyConfirmOpen ||
     showDisclaimer ||
+    showMadeWith ||
     storyIntro;
   // Scene aktif terakhir yang dilaporkan scene Phaser. Pause/resume harus
   // menyentuh scene ini, bukan selalu FtrmanRoom: kalau pemain lagi di luar
@@ -349,8 +353,8 @@ export default function GameOverlay({ onClose, startSceneKey, minimized = false,
   // dari tombol di bawah. Tombol cuma tampil di HP landscape (CSS).
   useEffect(() => {
     // Popup/pause/intro terbuka: lepas semua tombol supaya tidak nyangkut.
-    if (anyPopupOpen || showDisclaimer || showControlsIntro) resetTouchInput();
-  }, [anyPopupOpen, showDisclaimer, showControlsIntro]);
+    if (anyPopupOpen || showDisclaimer || showMadeWith || showControlsIntro) resetTouchInput();
+  }, [anyPopupOpen, showDisclaimer, showMadeWith, showControlsIntro]);
 
   useEffect(() => {
     // Jaga-jaga: jari terlepas di luar tombol (pointerup di window).
@@ -469,8 +473,8 @@ export default function GameOverlay({ onClose, startSceneKey, minimized = false,
   // masuk ke game. Input pertama saat instruksi tampil hanya menutupnya.
   useEffect(() => {
     if (storyQuestionOpen || storyConfirmOpen) return;
-    if (!showControlsIntro && !showDisclaimer && !storyIntro) return;
-    const blocking = showControlsIntro && !showDisclaimer && !storyIntro;
+    if (!showControlsIntro && !showDisclaimer && !showMadeWith && !storyIntro) return;
+    const blocking = showControlsIntro && !showDisclaimer && !showMadeWith && !storyIntro;
 
     const dismissIntro = (event: KeyboardEvent) => {
       event.preventDefault();
@@ -480,7 +484,7 @@ export default function GameOverlay({ onClose, startSceneKey, minimized = false,
 
     window.addEventListener("keydown", dismissIntro, true);
     return () => window.removeEventListener("keydown", dismissIntro, true);
-  }, [showControlsIntro, showDisclaimer, storyQuestionOpen, storyConfirmOpen, storyIntro]);
+  }, [showControlsIntro, showDisclaimer, showMadeWith, storyQuestionOpen, storyConfirmOpen, storyIntro]);
 
   // ESC menutup panel/jendela yang aktif terlebih dahulu, lalu pause game.
   // F juga buat mematikan komputer (scene lagi pause, jadi Phaser gak dengar).
@@ -488,7 +492,7 @@ export default function GameOverlay({ onClose, startSceneKey, minimized = false,
     if (minimized) return;
     const onKey = (e: KeyboardEvent) => {
       // Disclaimer/konfirmasi/intro masih terbuka: jangan buka pause atau popup.
-      if (showDisclaimer || storyQuestionOpen || storyConfirmOpen || storyIntro) return;
+      if (showDisclaimer || showMadeWith || storyQuestionOpen || storyConfirmOpen || storyIntro) return;
       if (e.key === "Escape") {
         e.preventDefault();
         // Menu bis terbuka: Esc menutup menu bis lewat scene, lalu pause
@@ -567,10 +571,46 @@ export default function GameOverlay({ onClose, startSceneKey, minimized = false,
     tvOpen,
     savePaper,
     showDisclaimer,
+    showMadeWith,
     storyConfirmOpen,
     storyIntro,
     closeTv,
   ]);
+
+  // Menu pause: panah atas/bawah memilih tombol, Enter/Space menjalankan.
+  useEffect(() => {
+    if (!pauseOpen) return;
+    const panel = pausePanelRef.current;
+    if (!panel) return;
+    const getButtons = () =>
+      Array.from(panel.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
+
+    // Fokus ke tombol pertama supaya panah langsung jalan.
+    const focusFirst = window.requestAnimationFrame(() => {
+      const buttons = getButtons();
+      if (buttons.length && !panel.contains(document.activeElement)) {
+        buttons[0].focus({ preventScroll: true });
+      }
+    });
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      const buttons = getButtons();
+      if (!buttons.length) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      const next = current === -1 ? 0 : (current + step + buttons.length) % buttons.length;
+      buttons[next].focus({ preventScroll: true });
+    };
+
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.cancelAnimationFrame(focusFirst);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [pauseOpen]);
 
   // Simpan keadaan sekarang: baru (nama dari kertas) atau timpa slot lama.
   // Kalau titik ini sudah tersimpan, timpa simpanan titik itu sendiri —
@@ -617,6 +657,19 @@ export default function GameOverlay({ onClose, startSceneKey, minimized = false,
     gameRef.current?.events.emit("ftrman:story-start");
   };
 
+  // Intro "made with" Freebuff (otomatis): tampil 3,5 detik. Disclaimer
+  // sudah mulai muncul 0,6 detik sebelum made-with habis supaya nyambung
+  // tanpa layar hitam kosong di antaranya (crossfade).
+  useEffect(() => {
+    if (!showMadeWith) return;
+    const startDisclaimer = window.setTimeout(() => setShowDisclaimer(true), 2900);
+    const endMadeWith = window.setTimeout(() => setShowMadeWith(false), 3500);
+    return () => {
+      window.clearTimeout(startDisclaimer);
+      window.clearTimeout(endMadeWith);
+    };
+  }, [showMadeWith]);
+
   // Disclaimer selesai (otomatis): tampilkan instruksi kontrol.
   useEffect(() => {
     if (!showDisclaimer) return;
@@ -630,38 +683,50 @@ export default function GameOverlay({ onClose, startSceneKey, minimized = false,
   }, [showDisclaimer]);
 
   // Opening + suara: ps2_start_up.mp3 diputar selama opening tampil.
-  // Durasi gambar disamakan dengan durasi audio; setelah audio habis baru
-  // lanjut ke disclaimer.
+  // Opening 5 detik; made-with sudah mulai muncul 0,8 detik sebelum opening
+  // habis supaya tidak ada jeda layar hitam (crossfade).
   useEffect(() => {
     if (!storyIntro) return undefined;
     const audio = new Audio("/audio/ps2_start_up.mp3");
     let finished = false;
+    let madeWithStarted = false;
     let fallback: number | null = null;
+    let overlap: number | null = null;
+    let clearIntro: number | null = null;
+    const startMadeWith = () => {
+      if (madeWithStarted) return;
+      madeWithStarted = true;
+      if (overlap !== null) window.clearTimeout(overlap);
+      setShowMadeWith(true);
+    };
     const finish = () => {
       if (finished) return;
       finished = true;
       if (fallback !== null) window.clearTimeout(fallback);
-      setStoryIntro(false);
-      window.setTimeout(() => setShowDisclaimer(true), 140);
+      startMadeWith();
+      clearIntro = window.setTimeout(() => setStoryIntro(false), 600);
     };
-    // Opening selalu 5 detik, lalu lanjut ke disclaimer (audio ikut dipotong).
+    // Opening selalu 5 detik (audio ikut dipotong kalau lebih panjang).
     fallback = window.setTimeout(finish, 5000);
+    overlap = window.setTimeout(startMadeWith, 4200);
     audio.addEventListener("ended", finish);
     audio.addEventListener("error", finish);
     audio.play().catch(() => {});
     return () => {
       finished = true;
       if (fallback !== null) window.clearTimeout(fallback);
+      if (overlap !== null) window.clearTimeout(overlap);
+      if (clearIntro !== null) window.clearTimeout(clearIntro);
       audio.removeEventListener("ended", finish);
       audio.removeEventListener("error", finish);
       audio.pause();
     };
   }, [storyIntro]);
 
-  // Backsong: jangan putar lagu latar selama opening/disclaimer tampil.
+  // Backsong: jangan putar lagu latar selama opening/made with/disclaimer tampil.
   useEffect(() => {
-    setMusicBlocked(storyIntro || showDisclaimer);
-  }, [storyIntro, showDisclaimer]);
+    setMusicBlocked(storyIntro || showMadeWith || showDisclaimer);
+  }, [storyIntro, showMadeWith, showDisclaimer]);
   // Game di-minimize: lagu latar berhenti, lanjut lagi saat dibuka.
   useEffect(() => {
     setMusicPaused(minimized);
@@ -679,6 +744,7 @@ export default function GameOverlay({ onClose, startSceneKey, minimized = false,
     setSettingsOpen(false);
     setSavePaper(null);
     setStoryIntro(false);
+    setShowMadeWith(false);
     setShowDisclaimer(false);
     setStoryConfirmOpen(false);
     setAboutOpen(false);
@@ -857,6 +923,11 @@ export default function GameOverlay({ onClose, startSceneKey, minimized = false,
     }
   }, [anyPopupOpen, minimized]);
 
+  // Urutan intro (opening -> made with -> disclaimer -> kontrol) dijaga
+  // tetap tertutup layar hitam, jadi karakter game tidak kelihatan dulu.
+  const introSequenceActive =
+    storyIntro || showMadeWith || showDisclaimer || showControlsIntro;
+
   return (
     <div
       className={`game-overlay ${windowed ? "game-overlay-windowed" : ""} ${closing ? "game-overlay-closing" : ""} ${minimized ? "game-overlay-minimized" : ""}`}
@@ -866,6 +937,12 @@ export default function GameOverlay({ onClose, startSceneKey, minimized = false,
     >
       {/* Host canvas Phaser (di-stretch penuh layar via CSS) */}
       <div ref={hostRef} className="game-overlay-host" />
+
+      {/* Selubung hitam yang menutup game selama semua intro tampil. */}
+      <div
+        className={`game-intro-cover${introSequenceActive ? " is-active" : ""}`}
+        aria-hidden="true"
+      />
 
       {autoSaveVisible && (
         <div
@@ -1118,6 +1195,22 @@ export default function GameOverlay({ onClose, startSceneKey, minimized = false,
           <img
             src="/images/ftr-mempersembahkan.png"
             alt="FTR mempersembahkan"
+            draggable={false}
+          />
+        </div>
+      )}
+
+      {showMadeWith && (
+        <div
+          className="game-made-with"
+          role="dialog"
+          aria-modal="true"
+          aria-label={tt(lang, "Dibuat dengan Freebuff", "Made with Freebuff")}
+        >
+          <p className="game-made-with-label">MADE WITH</p>
+          <img
+            src="/images/freebuff-logo.png"
+            alt="Freebuff"
             draggable={false}
           />
         </div>
@@ -1964,7 +2057,7 @@ export default function GameOverlay({ onClose, startSceneKey, minimized = false,
           aria-modal="true"
           aria-label={tt(lang, "Menu pause", "Pause menu")}
         >
-          <section className="game-pause-panel">
+          <section className="game-pause-panel" ref={pausePanelRef}>
             <p className="game-pause-eyebrow">FTRMAN ROOM · 01</p>
             <h2 className="game-pause-title">PAUSE</h2>
             <p className="game-pause-copy">{tt(lang, "Permainan sedang dijeda.", "The game is paused.")}</p>
@@ -2080,7 +2173,9 @@ export default function GameOverlay({ onClose, startSceneKey, minimized = false,
                 {tt(lang, "Keluar", "Exit")}
               </button>
             </div>
-            <p className="game-pause-hint">{tt(lang, "TEKAN ESC UNTUK MELANJUTKAN", "PRESS ESC TO RESUME")}</p>
+            <p className="game-pause-hint">
+              {tt(lang, "PANAH UNTUK MEMILIH · ENTER UNTUK JALAN · ESC UNTUK MELANJUTKAN", "ARROWS TO CHOOSE · ENTER TO SELECT · ESC TO RESUME")}
+            </p>
           </section>
           <div className="game-pause-blur" aria-hidden="true" />
         </div>

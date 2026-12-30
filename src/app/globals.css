@@ -348,6 +348,20 @@ body {
   -webkit-touch-callout: none;
 }
 
+/* Selubung hitam selama urutan intro: game tetap tertutup sampai selesai. */
+.game-intro-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.35s ease;
+}
+.game-intro-cover.is-active {
+  opacity: 1;
+}
+
 /* Intro kontrol di atas scene game */
 .game-controls-intro {
   position: absolute;
@@ -364,6 +378,7 @@ body {
 
 /* Intro disclaimer fiksi: merah di atas, teks putih di bawah */
 .game-disclaimer {
+  z-index: 31; /* di atas opening/made-with saat crossfade */
   cursor: default;
   padding: 0;
   background: rgba(8, 9, 10, 0.96);
@@ -2513,6 +2528,46 @@ body {
     animation-duration: var(--story-intro-duration, 4.2s);
   }
 }
+/* ===== Intro tambahan: MADE WITH + logo Freebuff ===== */
+.game-made-with {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: clamp(1rem, 3vh, 2rem);
+  overflow: hidden;
+  background: #000;
+  pointer-events: auto;
+  animation: game-made-with-fade 3.5s ease-in-out both;
+}
+.game-made-with-label {
+  margin: 0;
+  color: #ffffff;
+  font-family: monospace;
+  font-size: clamp(1rem, 3.4vw, 2.4rem);
+  font-weight: 700;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+}
+.game-made-with img {
+  width: clamp(120px, 24vw, 240px);
+  height: auto;
+  border-radius: 22%;
+  box-shadow: 0 0 60px rgba(255, 255, 255, 0.12);
+}
+@keyframes game-made-with-fade {
+  0% { opacity: 0; }
+  16% { opacity: 1; }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .game-made-with {
+    animation-duration: 3.5s;
+  }
+}
 /* ===== Kertas save di dalam game (kertas dibuka) ===== */
 .game-save-paper {
   position: relative; width: min(92vw, 410px); max-height: 92vh; overflow-y: auto;
@@ -2594,4 +2649,152 @@ body {
 }
 @media (prefers-reduced-motion: reduce) {
   .glyph-reel-spin, .glyph-reel-lock { animation: none; filter: none; }
+}
+
+/* ===== Layar offline + Tic Tac Toe ===== */
+.offline-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  overflow-y: auto;
+  background: rgba(6, 7, 12, 0.94);
+  backdrop-filter: blur(10px);
+  animation: offline-gate-in 0.25s ease both;
+}
+@keyframes offline-gate-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.offline-card {
+  width: min(94vw, 520px);
+  max-height: 94vh;
+  overflow-y: auto;
+  text-align: center;
+  color: #f5f2ea;
+  background: linear-gradient(160deg, #16181f, #0b0c11);
+  border: 1px solid rgba(255, 165, 45, 0.28);
+  border-radius: 18px;
+  box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.9);
+  padding: clamp(1.4rem, 4vw, 2.4rem);
+}
+.offline-eyebrow {
+  margin: 0 0 0.6rem;
+  font-family: monospace;
+  font-size: 0.72rem;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: #ffa52d;
+}
+.offline-title {
+  margin: 0 0 0.7rem;
+  font-size: clamp(1.7rem, 5vw, 2.6rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.offline-text {
+  margin: 0 0 1.4rem;
+  color: #b9b7ae;
+  font-size: 0.95rem;
+  line-height: 1.55;
+}
+.offline-actions { display: grid; gap: 0.6rem; }
+.offline-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  justify-content: center;
+}
+.offline-btn {
+  cursor: pointer;
+  font-family: monospace;
+  font-weight: 700;
+  font-size: 0.9rem;
+  padding: 0.85rem 1.1rem;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f5f2ea;
+  transition: transform 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+}
+.offline-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.32);
+}
+.offline-btn:active { transform: translateY(1px); }
+.offline-btn:focus-visible { outline: 2px solid #ffa52d; outline-offset: 2px; }
+.offline-btn-primary {
+  background: #ffa52d;
+  border-color: #ffa52d;
+  color: #17130a;
+}
+.offline-btn-primary:hover {
+  background: #ffb84d;
+  border-color: #ffb84d;
+}
+.offline-btn-back {
+  background: transparent;
+  border-color: transparent;
+  color: #9b998f;
+  font-size: 0.78rem;
+  padding: 0.6rem 0.8rem;
+}
+.ttt { display: grid; gap: 0.9rem; }
+.ttt-status {
+  margin: 0;
+  font-family: monospace;
+  font-size: 0.85rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #ffa52d;
+  min-height: 1.2em;
+}
+.ttt-board {
+  display: grid;
+  grid-template-columns: repeat(var(--ttt-size, 3), 1fr);
+  gap: 0.4rem;
+  width: min(78vw, 340px);
+  aspect-ratio: 1;
+  margin: 0 auto;
+}
+.ttt-cell {
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.045);
+  color: #f5f2ea;
+  font-family: monospace;
+  font-weight: 800;
+  line-height: 1;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.ttt-board[data-size="3"] .ttt-cell { font-size: clamp(1.8rem, 9vw, 3rem); }
+.ttt-board[data-size="4"] .ttt-cell { font-size: clamp(1.3rem, 6vw, 2.2rem); }
+.ttt-board[data-size="5"] .ttt-cell { font-size: clamp(1rem, 4.4vw, 1.7rem); }
+.ttt-cell:not(:disabled):hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+.ttt-cell:focus-visible { outline: 2px solid #ffa52d; outline-offset: 2px; }
+.ttt-cell:disabled { cursor: default; }
+.ttt-cell-x { color: #ffa52d; }
+.ttt-cell-o { color: #5ac8fa; }
+.ttt-cell-win {
+  background: rgba(48, 209, 88, 0.22);
+  border-color: #30d158;
+}
+.ttt-rule {
+  margin: 0;
+  font-family: monospace;
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #8b897f;
+}
+@media (prefers-reduced-motion: reduce) {
+  .offline-gate { animation: none; }
 }
